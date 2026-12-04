@@ -17,7 +17,7 @@ struct ShortcutPanelDevice: Identifiable {
 
 struct ShortcutPanel: View {
     let devices: [ShortcutPanelDevice]
-    var loadingDevices = false
+    let loadingDevices: Bool
     let bluetoothEnabled: Bool
     let bluetoothAccessDenied: Bool
     let loadingBluetooth: Bool
@@ -34,6 +34,46 @@ struct ShortcutPanel: View {
     let toggleLogin: () -> Void
     let togglePresentation: () -> Void
     let quit: () -> Void
+
+    init(
+        devices: [ShortcutPanelDevice],
+        loadingDevices: Bool,
+        bluetoothEnabled: Bool,
+        bluetoothAccessDenied: Bool,
+        loadingBluetooth: Bool,
+        status: String?,
+        loginStatus: SMAppService.Status,
+        opensInWindow: Bool,
+        connect: @escaping (String) -> Void,
+        enableBluetooth: @escaping () -> Void,
+        save: @escaping (String, String) -> String?,
+        shortcutConflict: @escaping (String, AudioHotkey) -> String?,
+        registerCapture: @escaping (UUID, ((AudioHotkey) -> Bool)?) -> Void,
+        remove: @escaping (String) -> Void,
+        retry: @escaping () -> Void,
+        toggleLogin: @escaping () -> Void,
+        togglePresentation: @escaping () -> Void,
+        quit: @escaping () -> Void
+    ) {
+        self.devices = devices
+        self.loadingDevices = loadingDevices
+        self.bluetoothEnabled = bluetoothEnabled
+        self.bluetoothAccessDenied = bluetoothAccessDenied
+        self.loadingBluetooth = loadingBluetooth
+        self.status = status
+        self.loginStatus = loginStatus
+        self.opensInWindow = opensInWindow
+        self.connect = connect
+        self.enableBluetooth = enableBluetooth
+        self.save = save
+        self.shortcutConflict = shortcutConflict
+        self.registerCapture = registerCapture
+        self.remove = remove
+        self.retry = retry
+        self.toggleLogin = toggleLogin
+        self.togglePresentation = togglePresentation
+        self.quit = quit
+    }
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
