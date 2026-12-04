@@ -1,0 +1,17 @@
+/build/
+/.build/
+/DerivedData/
+*.app
+*.dmg
+*.pkg
+*.xcarchive
+*.xcresult
+*.log
+.DS_Store
+xcuserdata/
+.env
+.env.*
+*.p12
+*.pfx
+*.mobileprovision
+*.provisionprofile

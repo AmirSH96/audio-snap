@@ -1,0 +1,20 @@
+{
+  "fill": {"solid": "srgb:0.12,0.10,0.48,1"},
+  "groups": [
+    {
+      "layers": [
+        {
+          "glass": false,
+          "image-name": "Artwork.png",
+          "name": "Audio Snap",
+          "position-specializations": [
+            {"idiom": "square", "value": {"scale": 1.12, "translation-in-points": [0, 0]}}
+          ]
+        }
+      ],
+      "shadow": {"kind": "none", "opacity": 0},
+      "specular": false
+    }
+  ],
+  "supported-platforms": {"squares": ["macOS"]}
+}

@@ -1,0 +1,491 @@
+import AppKit
+import CoreBluetooth
+import SwiftUI
+import os
+import ServiceManagement
+
+@main
+final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManagerDelegate {
+    private struct DeviceRow {
+        let target: AudioTarget
+        let name: String
+        var detail: String = ""
+        var isAvailable = true
+        var isConnected = false
+        var isAudioOutput = false
+    }
+
+    private let logger = Logger(subsystem: "app.local.bluetoothshortcuts", category: "Application")
+    private let defaults = UserDefaults.standard
+    private let windowModeKey = "OpensInWindow"
+    private let bluetoothEnabledKey = "BluetoothDevicesEnabled"
+    private var statusItem: NSStatusItem?
+    private let activityPanel = ActivityPanel()
+    private lazy var connectionFeedback = ConnectionFeedback()
+    private lazy var mainWindow = MainWindowPresenter()
+    private var registry: AudioHotkeyRegistry?
+    private var outputObservation: AudioOutputs.Observation?
+    private var shortcutCapture: (id: UUID, handle: (AudioHotkey) -> Bool)?
+    private var bindings: [DeviceBinding] = []
+    private var bindingsReadable = true
+    private var registered: Set<AudioHotkey> = []
+    private var problems: [String: String] = [:]
+    private var pendingTarget: AudioTarget?
+    private var message = "Audio Snap"
+    private var outputs: [AudioOutputs.Device] = []
+    private var bluetoothDevices: [BluetoothAudio.Device] = []
+    private var bluetoothEnabled = false
+    private var authorizationManager: CBCentralManager?
+    private var authorizationCompletion: ((Bool) -> Void)?
+    private var loadingOutputs = false
+    private var refreshOutputsAgain = false
+    private var loadingBluetooth = false
+    private var opensInWindow: Bool { defaults.bool(forKey: windowModeKey) }
+
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = AudioShortcutsApp()
+        app.setActivationPolicy(.accessory)
+        app.delegate = delegate
+        withExtendedLifetime(delegate) { app.run() }
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        configurePresentation()
+        let firstLaunch = !defaults.bool(forKey: "HasLaunched") && defaults.object(forKey: "DeviceBindings") == nil
+        defaults.set(true, forKey: "HasLaunched")
+        do {
+            bindings = try DeviceBindings.load(from: defaults)
+        } catch {
+            bindingsReadable = false
+            message = AppError.settingsUnreadable.localizedDescription
+        }
+        bluetoothEnabled = defaults.bool(forKey: bluetoothEnabledKey) && CBManager.authorization != .notDetermined
+        retryShortcuts()
+        outputObservation = AudioOutputs.observeChanges { [weak self] in
+            self?.refreshOutputs()
+        }
+        logger.info("Audio Snap launched")
+        if opensInWindow || firstLaunch || ProcessInfo.processInfo.arguments.contains("--show-panel") {
+            showCurrentPresentation()
+        } else {
+            loadDevices()
+        }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showCurrentPresentation()
+        return true
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    private func configurePresentation() {
+        if opensInWindow {
+            if let statusItem {
+                activityPanel.close()
+                NSStatusBar.system.removeStatusItem(statusItem)
+                self.statusItem = nil
+            }
+            NSApp.setActivationPolicy(.regular)
+            installWindowMenu()
+        } else {
+            if NSApp.activationPolicy() == .regular { mainWindow.hide() }
+            NSApp.setActivationPolicy(.accessory)
+            guard statusItem == nil else { return }
+            let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+            item.button?.image = NSImage(systemSymbolName: "headphones", accessibilityDescription: "Audio Snap")
+            item.button?.toolTip = "Audio Snap"
+            item.button?.target = self
+            item.button?.action = #selector(togglePanel)
+            statusItem = item
+        }
+    }
+
+    private func installWindowMenu() {
+        let menu = NSMenu()
+        let appItem = NSMenuItem()
+        let appMenu = NSMenu(title: "Audio Snap")
+        let show = appMenu.addItem(withTitle: "Show Audio Snap", action: #selector(showCurrentPresentation), keyEquivalent: "")
+        show.target = self
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Quit Audio Snap", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = appMenu
+        menu.addItem(appItem)
+
+        let windowItem = NSMenuItem()
+        let windowMenu = NSMenu(title: "Window")
+        windowMenu.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        windowItem.submenu = windowMenu
+        menu.addItem(windowItem)
+        NSApp.mainMenu = menu
+        NSApp.windowsMenu = windowMenu
+    }
+
+    private func togglePresentation() {
+        defaults.set(!opensInWindow, forKey: windowModeKey)
+        configurePresentation()
+        showCurrentPresentation()
+    }
+
+    @objc private func showCurrentPresentation() {
+        if opensInWindow {
+            loadDevices()
+            mainWindow.show()
+        } else {
+            showPanel()
+        }
+    }
+
+    @objc private func togglePanel() {
+        if activityPanel.isShown { activityPanel.close() } else { showPanel() }
+    }
+
+    private func showPanel() {
+        guard let button = statusItem?.button else { return }
+        loadDevices()
+        NSApp.activate(ignoringOtherApps: true)
+        activityPanel.show(anchor: button)
+    }
+
+    private func loadDevices() {
+        refreshOutputs()
+        if bluetoothEnabled { refreshBluetooth() }
+    }
+
+    private func refreshOutputs() {
+        guard !loadingOutputs else {
+            refreshOutputsAgain = true
+            return
+        }
+        loadingOutputs = true
+        refreshPanel()
+        AudioOutputs.load { [weak self] devices in
+            guard let self else { return }
+            self.loadingOutputs = false
+            self.outputs = devices
+            if self.refreshOutputsAgain {
+                self.refreshOutputsAgain = false
+                self.refreshOutputs()
+            } else {
+                self.refreshPanel()
+            }
+        }
+    }
+
+    private var bluetoothAccessDenied: Bool {
+        CBManager.authorization == .denied || CBManager.authorization == .restricted
+    }
+
+    private func enableBluetooth() {
+        bluetoothEnabled = true
+        defaults.set(true, forKey: bluetoothEnabledKey)
+        authorizeBluetooth { [weak self] allowed in
+            if allowed { self?.refreshBluetooth() } else { self?.refreshPanel() }
+        }
+    }
+
+    private func authorizeBluetooth(_ completion: @escaping (Bool) -> Void) {
+        let authorization = CBManager.authorization
+        guard authorization == .notDetermined else {
+            completion(authorization == .allowedAlways)
+            return
+        }
+        guard authorizationManager == nil else { return }
+        authorizationCompletion = completion
+        authorizationManager = CBCentralManager(
+            delegate: self,
+            queue: nil,
+            options: [CBCentralManagerOptionShowPowerAlertKey: false]
+        )
+        refreshPanel()
+    }
+
+    func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        let authorization = CBManager.authorization
+        guard central === authorizationManager,
+              authorization != .notDetermined || central.state == .unsupported else { return }
+        let completion = authorizationCompletion
+        authorizationCompletion = nil
+        authorizationManager = nil
+        completion?(authorization == .allowedAlways)
+    }
+
+    private func refreshBluetooth() {
+        guard bluetoothEnabled, !loadingBluetooth else { return }
+        guard CBManager.authorization == .allowedAlways else {
+            bluetoothDevices = []
+            refreshPanel()
+            return
+        }
+        loadingBluetooth = true
+        refreshPanel()
+        BluetoothAudio.loadDevices { [weak self] devices in
+            guard let self else { return }
+            self.loadingBluetooth = false
+            self.bluetoothDevices = self.bluetoothAccessDenied ? [] : devices
+            self.refreshPanel()
+        }
+    }
+
+    private func currentRows() -> [DeviceRow] {
+        var rows = outputs.map { device in
+            DeviceRow(target: .playbackOutput(uid: device.uid), name: device.name, detail: device.transport,
+                      isAvailable: device.isSelectable, isConnected: true, isAudioOutput: device.isDefault)
+        }
+        rows += bluetoothDevices.map { device in
+            DeviceRow(target: .bluetooth(address: device.id), name: device.name, isConnected: device.isConnected)
+        }
+        let known = Set(rows.map(\.target))
+        for binding in bindings where !known.contains(binding.target) {
+            rows.append(DeviceRow(target: binding.target, name: fallbackName(for: binding.target), isAvailable: false))
+        }
+        return rows
+    }
+
+    private func fallbackName(for target: AudioTarget) -> String {
+        switch target {
+        case .playbackOutput: "Saved playback device"
+        case .bluetooth: "Saved Bluetooth device"
+        }
+    }
+
+    private func displayName(for target: AudioTarget) -> String {
+        currentRows().first { $0.target == target }?.name ?? fallbackName(for: target)
+    }
+
+    private func refreshPanel() {
+        let rows = currentRows()
+        let names = Dictionary(grouping: rows, by: { $0.name.lowercased() })
+        let devices = rows.map { row in
+            let sameName = names[row.name.lowercased(), default: []].sorted { $0.target.id < $1.target.id }
+            let index = sameName.firstIndex { $0.target == row.target } ?? 0
+            let name = sameName.count > 1 ? "\(row.name) (\(index + 1))" : row.name
+            let hotkey = bindings.first { $0.target == row.target }?.hotkey
+            let isBluetooth: Bool
+            if case .bluetooth = row.target { isBluetooth = true } else { isBluetooth = false }
+            return ShortcutPanelDevice(id: row.target.id, name: name, detail: row.detail,
+                                       isBluetooth: isBluetooth, isAvailable: row.isAvailable, isConnected: row.isConnected,
+                                       isAudioOutput: row.isAudioOutput, isConnecting: pendingTarget == row.target,
+                                       shortcut: hotkey?.configText, keycaps: hotkey?.keycaps ?? [],
+                                       warning: problems[row.target.id])
+        }
+        let panel = ShortcutPanel(devices: devices, loadingDevices: loadingOutputs,
+                                  bluetoothEnabled: bluetoothEnabled, bluetoothAccessDenied: bluetoothEnabled && bluetoothAccessDenied,
+                                  loadingBluetooth: loadingBluetooth || authorizationManager != nil,
+                                  status: message, loginStatus: SMAppService.mainApp.status,
+                                  opensInWindow: opensInWindow,
+                                  connect: { [weak self] id in self?.performAction(for: id) },
+                                  enableBluetooth: { [weak self] in self?.enableBluetooth() },
+                                  save: { [weak self] id, shortcut in self?.saveFromPanel(id: id, shortcut: shortcut) },
+                                  shortcutConflict: { [weak self] id, hotkey in self?.shortcutConflict(id: id, hotkey: hotkey)?.localizedDescription },
+                                  registerCapture: { [weak self] id, handle in self?.registerCapture(id: id, handle: handle) },
+                                  remove: { [weak self] id in self?.removeShortcut(id) },
+                                  retry: { [weak self] in self?.retryShortcuts() },
+                                  toggleLogin: { [weak self] in self?.toggleLogin() },
+                                  togglePresentation: { [weak self] in self?.togglePresentation() },
+                                  quit: { NSApp.terminate(nil) })
+        if opensInWindow { mainWindow.update(panel) } else { activityPanel.update(panel) }
+    }
+
+    private func saveFromPanel(id: String, shortcut: String) -> String? {
+        guard bindingsReadable else { return AppError.settingsUnreadable.localizedDescription }
+        guard let row = currentRows().first(where: { $0.target.id == id }) else { return "That device is no longer available." }
+        do {
+            try save(target: row.target, hotkey: AudioHotkey(shortcut))
+            report("Shortcut saved")
+            return nil
+        } catch {
+            refreshPanel()
+            return error.localizedDescription
+        }
+    }
+
+    @objc private func retryShortcuts() {
+        guard bindingsReadable else { return }
+        do {
+            if registry == nil { registry = try AudioHotkeyRegistry() }
+            for binding in bindings where !registered.contains(binding.hotkey) {
+                do {
+                    try register(binding.hotkey)
+                    problems[binding.target.id] = nil
+                } catch {
+                    problems[binding.target.id] = error.localizedDescription
+                    logger.notice("Could not register a global shortcut")
+                }
+            }
+        } catch {
+            let issue = AppError.shortcutServiceUnavailable.localizedDescription
+            for binding in bindings { problems[binding.target.id] = issue }
+            report(issue)
+        }
+        refreshPanel()
+    }
+
+    private func register(_ hotkey: AudioHotkey) throws {
+        if registry == nil { registry = try AudioHotkeyRegistry() }
+        guard let registry else { throw AppError.shortcutServiceUnavailable }
+        try registry.register(hotkey) { [weak self] in
+            guard let self, self.shortcutCapture?.handle(hotkey) != true,
+                  let binding = self.bindings.first(where: { $0.hotkey == hotkey }) else { return }
+            self.perform(binding.target)
+        }
+        registered.insert(hotkey)
+    }
+
+    private func unregister(_ hotkey: AudioHotkey) {
+        registry?.unregister(hotkey)
+        registered.remove(hotkey)
+    }
+
+    private func registerCapture(id: UUID, handle: ((AudioHotkey) -> Bool)?) {
+        if let handle {
+            shortcutCapture = (id, handle)
+        } else if shortcutCapture?.id == id {
+            shortcutCapture = nil
+        }
+    }
+
+    private func shortcutConflict(id: String, hotkey: AudioHotkey) -> AppError? {
+        guard let other = bindings.first(where: { $0.target.id != id && $0.hotkey == hotkey }) else { return nil }
+        return .alreadyAssigned(displayName(for: other.target))
+    }
+
+    private func save(target: AudioTarget, hotkey: AudioHotkey) throws {
+        if let conflict = shortcutConflict(id: target.id, hotkey: hotkey) { throw conflict }
+        let replacement = DeviceBinding(target: target, hotkey: hotkey)
+        let previous = bindings.first { $0.target == target }
+        var updated = bindings
+        if let index = updated.firstIndex(where: { $0.target == target }) {
+            updated[index] = replacement
+        } else {
+            updated.append(replacement)
+        }
+        let mustRegister = !registered.contains(hotkey)
+        if mustRegister { try register(hotkey) }
+        do {
+            try DeviceBindings.save(updated, to: defaults)
+        } catch {
+            if mustRegister { unregister(hotkey) }
+            throw error
+        }
+        bindings = updated
+        if let previous, previous.hotkey != hotkey { unregister(previous.hotkey) }
+        problems[target.id] = nil
+    }
+
+    private func removeShortcut(_ id: String) {
+        guard bindingsReadable, let removed = bindings.first(where: { $0.target.id == id }) else { return }
+        let updated = bindings.filter { $0.target.id != id }
+        do {
+            try DeviceBindings.save(updated, to: defaults)
+            bindings = updated
+            unregister(removed.hotkey)
+            problems[id] = nil
+        } catch {
+            report("Couldn’t remove the shortcut")
+        }
+        refreshPanel()
+    }
+
+    private func performAction(for id: String) {
+        guard let row = currentRows().first(where: { $0.target.id == id }) else { return }
+        perform(row.target)
+    }
+
+    private func perform(_ target: AudioTarget) {
+        let name = displayName(for: target)
+        guard pendingTarget == nil else {
+            connectionFeedback.show(.busy, device: name)
+            return
+        }
+        switch target {
+        case .playbackOutput(let uid):
+            pendingTarget = target
+            connectionFeedback.show(.switching, device: name)
+            report("Switching playback output…")
+            AudioOutputs.select(uid: uid) { [weak self] result in
+                guard let self else { return }
+                switch result {
+                case .success(.switched): self.finish(.outputSelected, name: name, message: "Playback output switched")
+                case .success(.alreadySelected): self.finish(.alreadySelected, name: name, message: "Playback output already active")
+                case .failure(let error): self.finish(.unavailable, name: name, message: error.localizedDescription)
+                }
+                self.refreshOutputs()
+            }
+        case .bluetooth(let address):
+            guard authorizationManager == nil else {
+                connectionFeedback.show(.busy, device: name)
+                return
+            }
+            bluetoothEnabled = true
+            defaults.set(true, forKey: bluetoothEnabledKey)
+            authorizeBluetooth { [weak self] allowed in
+                self?.connectBluetooth(address: address, name: name, allowed: allowed)
+            }
+        }
+    }
+
+    private func connectBluetooth(address: String, name: String, allowed: Bool) {
+        guard allowed else {
+            connectionFeedback.show(.unavailable, device: name)
+            report("Allow Bluetooth for Audio Snap in Privacy & Security settings.")
+            return
+        }
+        guard pendingTarget == nil else {
+            connectionFeedback.show(.busy, device: name)
+            return
+        }
+        pendingTarget = .bluetooth(address: address)
+        connectionFeedback.show(.connecting, device: name)
+        report("Connecting to \(name)…")
+        BluetoothAudio.connect(id: address) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .success(.alreadyConnected): self.finish(.alreadyConnected, name: name, message: "\(name) is already connected")
+            case .success(.connected): self.finish(.connected, name: name, message: "Connected to \(name)")
+            case .failure(let error): self.finish(.unavailable, name: name, message: error.localizedDescription)
+            }
+            self.loadDevices()
+        }
+    }
+
+    private func finish(_ state: ConnectionFeedbackState, name: String, message: String) {
+        pendingTarget = nil
+        connectionFeedback.show(state, device: name)
+        logger.info("Audio action finished")
+        report(message)
+    }
+
+    private func report(_ message: String) {
+        self.message = message
+        refreshPanel()
+    }
+
+    private func toggleLogin() {
+        let service = SMAppService.mainApp
+        do {
+            if service.status == .requiresApproval {
+                SMAppService.openSystemSettingsLoginItems()
+                return
+            }
+            if service.status == .enabled { try service.unregister() } else { try service.register() }
+        } catch {
+            report("Couldn’t change Open at Login: \(error.localizedDescription)")
+        }
+        refreshPanel()
+    }
+
+    private enum AppError: LocalizedError {
+        case alreadyAssigned(String)
+        case shortcutServiceUnavailable
+        case settingsUnreadable
+        var errorDescription: String? {
+            switch self {
+            case .alreadyAssigned(let name): "This shortcut is already assigned to \(name)."
+            case .shortcutServiceUnavailable: "macOS couldn’t start global shortcut registration. Reopen Audio Snap and try again."
+            case .settingsUnreadable: "Saved shortcuts could not be read. Audio Snap kept your original settings."
+            }
+        }
+    }
+}
