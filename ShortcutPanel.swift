@@ -25,6 +25,7 @@ struct ShortcutPanel: View {
     let status: String?
     let loginStatus: SMAppService.Status
     let opensInWindow: Bool
+    let showsConfirmations: Bool
     let connect: (String) -> Void
     let enableBluetooth: () -> Void
     let startRecording: (String) -> Void
@@ -33,6 +34,7 @@ struct ShortcutPanel: View {
     let retry: () -> Void
     let toggleLogin: () -> Void
     let togglePresentation: () -> Void
+    let toggleConfirmations: () -> Void
     let quit: () -> Void
 
     init(
@@ -44,6 +46,7 @@ struct ShortcutPanel: View {
         status: String?,
         loginStatus: SMAppService.Status,
         opensInWindow: Bool,
+        showsConfirmations: Bool,
         connect: @escaping (String) -> Void,
         enableBluetooth: @escaping () -> Void,
         startRecording: @escaping (String) -> Void,
@@ -52,6 +55,7 @@ struct ShortcutPanel: View {
         retry: @escaping () -> Void,
         toggleLogin: @escaping () -> Void,
         togglePresentation: @escaping () -> Void,
+        toggleConfirmations: @escaping () -> Void,
         quit: @escaping () -> Void
     ) {
         self.devices = devices
@@ -62,6 +66,7 @@ struct ShortcutPanel: View {
         self.status = status
         self.loginStatus = loginStatus
         self.opensInWindow = opensInWindow
+        self.showsConfirmations = showsConfirmations
         self.connect = connect
         self.enableBluetooth = enableBluetooth
         self.startRecording = startRecording
@@ -70,6 +75,7 @@ struct ShortcutPanel: View {
         self.retry = retry
         self.toggleLogin = toggleLogin
         self.togglePresentation = togglePresentation
+        self.toggleConfirmations = toggleConfirmations
         self.quit = quit
     }
 
@@ -189,6 +195,13 @@ struct ShortcutPanel: View {
                     Label("Approve Open at Login…", systemImage: "exclamationmark.circle")
                 } else {
                     Text("Open at Login")
+                }
+            }
+            Button(action: toggleConfirmations) {
+                if showsConfirmations {
+                    Label("Show Confirmations", systemImage: "checkmark")
+                } else {
+                    Text("Show Confirmations")
                 }
             }
             if devices.contains(where: { $0.warning != nil }) {

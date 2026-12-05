@@ -5,6 +5,8 @@ enum ConnectionFeedbackState {
 }
 
 final class ConnectionFeedback {
+    /// When false, only problems are shown, so a shortcut never fails silently.
+    var showsConfirmations = true
     private let panel = NSPanel(
         contentRect: NSRect(x: 0, y: 0, width: 340, height: 68),
         styleMask: [.borderless, .nonactivatingPanel],
@@ -68,6 +70,7 @@ final class ConnectionFeedback {
     }
 
     func show(_ state: ConnectionFeedbackState, device: String) {
+        if !showsConfirmations, state != .unavailable, state != .busy { return }
         guard let screen = NSScreen.main else { return }
         generation += 1
         let currentGeneration = generation

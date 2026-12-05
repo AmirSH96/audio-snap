@@ -125,7 +125,7 @@ Each device row offers one action, which its shortcut also runs:
 | **Switch Output** | Makes the device the Mac's default playback output | Sending all sound to speakers, a display, or headphones |
 | **Connect** | Connects the device if needed, then makes it the playback output | Jumping back to earbuds or a headset in one keystroke, even when they are already connected |
 
-A small on-screen badge confirms each action: connected, switched, already active, or unavailable. The **•••** menu holds **Show in Window**, **Open at Login**, **Retry Shortcuts**, and **Quit**.
+A small on-screen badge confirms each action: connected, switched, already active, or unavailable. To hide the success badges, turn off **Show Confirmations** in the **•••** menu. Problems such as an unavailable device still show, so a shortcut never fails silently. The menu also holds **Show in Window**, **Open at Login**, **Retry Shortcuts**, and **Quit**.
 
 ## How it works
 

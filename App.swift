@@ -20,6 +20,7 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
     private let defaults = UserDefaults.standard
     private let windowModeKey = "OpensInWindow"
     private let bluetoothEnabledKey = "BluetoothDevicesEnabled"
+    private let confirmationsKey = "ShowsConfirmations"
     private var statusItem: NSStatusItem?
     private let activityPanel = ActivityPanel()
     private lazy var connectionFeedback = ConnectionFeedback()
@@ -43,6 +44,7 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
     private var refreshOutputsAgain = false
     private var loadingBluetooth = false
     private var opensInWindow: Bool { defaults.bool(forKey: windowModeKey) }
+    private var showsConfirmations: Bool { defaults.object(forKey: confirmationsKey) as? Bool ?? true }
 
     static func main() {
         let app = NSApplication.shared
@@ -66,6 +68,7 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
         retryShortcuts()
         activityPanel.onClose = { [weak self] in self?.stopRecording() }
         mainWindow.onHide = { [weak self] in self?.stopRecording() }
+        connectionFeedback.showsConfirmations = showsConfirmations
         outputObservation = AudioOutputs.observeChanges { [weak self] in
             self?.refreshOutputs()
         }
@@ -128,6 +131,12 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
         menu.addItem(windowItem)
         NSApp.mainMenu = menu
         NSApp.windowsMenu = windowMenu
+    }
+
+    private func toggleConfirmations() {
+        defaults.set(!showsConfirmations, forKey: confirmationsKey)
+        connectionFeedback.showsConfirmations = showsConfirmations
+        refreshPanel()
     }
 
     private func togglePresentation() {
@@ -284,6 +293,7 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
                                   loadingBluetooth: loadingBluetooth || authorizationManager != nil,
                                   status: message, loginStatus: SMAppService.mainApp.status,
                                   opensInWindow: opensInWindow,
+                                  showsConfirmations: showsConfirmations,
                                   connect: { [weak self] id in self?.performAction(for: id) },
                                   enableBluetooth: { [weak self] in self?.enableBluetooth() },
                                   startRecording: { [weak self] id in self?.startRecording(id: id) },
@@ -292,6 +302,7 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
                                   retry: { [weak self] in self?.retryShortcuts() },
                                   toggleLogin: { [weak self] in self?.toggleLogin() },
                                   togglePresentation: { [weak self] in self?.togglePresentation() },
+                                  toggleConfirmations: { [weak self] in self?.toggleConfirmations() },
                                   quit: { NSApp.terminate(nil) })
         if opensInWindow { mainWindow.update(panel) } else { activityPanel.update(panel) }
     }
