@@ -14,18 +14,29 @@ struct SettingsCard: View {
     let toggleConfirmations: () -> Void
     let retry: () -> Void
     let quit: () -> Void
+    /// Set with `rowHeight(matching:hasShortcutProblem:)` so the card can be as tall as the panel.
+    var rowHeight: CGFloat = 28
 
     static let width: CGFloat = 244
     static let radius: CGFloat = 14
     private static let padding: CGFloat = 6
-    private static let rowHeight: CGFloat = 28
+    private static let dividerHeight: CGFloat = 9
     private var padding: CGFloat { Self.padding }
-    private var rowHeight: CGFloat { Self.rowHeight }
+
+    private static func rowCount(hasShortcutProblem: Bool) -> Int { 4 + (hasShortcutProblem ? 1 : 0) }
+
+    /// The row height that makes the card exactly `height` tall, so its top and bottom line up
+    /// with the panel's. Kept between 24 and 32 pt; outside that the card keeps its own size.
+    static func rowHeight(matching height: CGFloat?, hasShortcutProblem: Bool) -> CGFloat {
+        guard let height else { return 28 }
+        let rows = CGFloat(rowCount(hasShortcutProblem: hasShortcutProblem))
+        return min(max((height - padding * 2 - dividerHeight) / rows, 24), 32)
+    }
 
     /// Every row has a fixed height, so the card's size is known without measuring the view.
-    static func size(hasShortcutProblem: Bool) -> NSSize {
-        let rows = 4 + (hasShortcutProblem ? 1 : 0)
-        return NSSize(width: width, height: padding * 2 + CGFloat(rows) * rowHeight + 9)
+    var size: NSSize {
+        let rows = CGFloat(Self.rowCount(hasShortcutProblem: hasShortcutProblem))
+        return NSSize(width: Self.width, height: padding * 2 + rows * rowHeight + Self.dividerHeight)
     }
 
     @Environment(\.colorScheme) private var colorScheme
@@ -213,7 +224,7 @@ final class SettingsCardWindow {
             container.addSubview(host)
             hostingView = host
         }
-        let size = SettingsCard.size(hasShortcutProblem: card.hasShortcutProblem)
+        let size = card.size
         container.frame = NSRect(origin: .zero, size: size)
         backdrop?.frame = container.bounds
         host.frame = container.bounds

@@ -4,6 +4,8 @@ import SwiftUI
 final class ActivityPanel {
     private(set) var isShown = false
     var onClose: (() -> Void)?
+    /// Called after the panel changes size, so the settings card can match its height.
+    var onResize: (() -> Void)?
     /// Asked before the panel closes on losing focus; true keeps it open while the settings card has focus.
     var keepsOpen: (() -> Bool)?
     var window: NSWindow { panel }
@@ -36,11 +38,12 @@ final class ActivityPanel {
     }
 
     func update(_ content: ShortcutPanel) {
-        let view = MeasuredActivityContent(content: content) { [weak self] size in
-            guard size.width > 0, size.height > 0 else { return }
-            // Wait until SwiftUI completes its layout pass before resizing the window.
-            DispatchQueue.main.async { self?.updateSize(size) }
-        }
+        let view = MeasuredActivityContent(content: content)
+        // SwiftUI never reports size changes through a preference here, so after it has taken in
+        // the new content, measure it directly. Otherwise the panel keeps the height it opened
+        // with (often with "Checking paired devices…" still showing) and centers the shorter
+        // content in it, leaving empty space above and below.
+        defer { DispatchQueue.main.async { [weak self] in self?.remeasure() } }
         if let hostingView {
             hostingView.rootView = view
         } else {
@@ -133,6 +136,11 @@ final class ActivityPanel {
         return NSRect(x: left, y: top - height, width: width, height: height)
     }
 
+    private func remeasure() {
+        guard let size = hostingView?.fittingSize, size.width > 0, size.height > 0 else { return }
+        updateSize(size)
+    }
+
     private func updateSize(_ size: NSSize) {
         guard abs(size.height - contentSize.height) > 0.5 || abs(size.width - contentSize.width) > 0.5 else { return }
         contentSize = size
@@ -143,12 +151,14 @@ final class ActivityPanel {
         guard isShown, !isOpening else { return }
         surface.contentSize = contentSize
         let next = expandedFrame()
-        if next != targetFrame {
+        let resized = next != targetFrame
+        if resized {
             targetFrame = next
             panel.setFrame(next, display: false)
         }
         surface.layoutSubtreeIfNeeded()
         panel.displayIfNeeded()
+        if resized { onResize?() }
     }
 
 }
@@ -332,22 +342,13 @@ private final class ActivitySurface: NSView {
     }
 }
 
+/// The panel at its natural size, pinned to the top so a moment's size mismatch can never
+/// open a gap above the header.
 private struct MeasuredActivityContent: View {
     let content: ShortcutPanel
-    let onSize: (CGSize) -> Void
 
     var body: some View {
         content.fixedSize(horizontal: true, vertical: true)
-            .background {
-                GeometryReader { proxy in
-                    Color.clear.preference(key: ActivityContentSize.self, value: proxy.size)
-                }
-            }
-            .onPreferenceChange(ActivityContentSize.self, perform: onSize)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
-}
-
-private struct ActivityContentSize: PreferenceKey {
-    static let defaultValue = CGSize.zero
-    static func reduce(value: inout CGSize, nextValue: () -> CGSize) { value = nextValue() }
 }

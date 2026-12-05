@@ -71,6 +71,10 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
         bluetoothEnabled = defaults.bool(forKey: bluetoothEnabledKey) && CBManager.authorization != .notDetermined
         retryShortcuts()
         activityPanel.onClose = { [weak self] in self?.panelDidClose() }
+        activityPanel.onResize = { [weak self] in
+            guard let self, self.settingsOpen, !self.opensInWindow else { return }
+            self.settingsCard.update(self.makeSettingsCard())
+        }
         mainWindow.onHide = { [weak self] in self?.panelDidClose() }
         activityPanel.keepsOpen = { [weak self] in self?.settingsCard.isKeyWindow ?? false }
         settingsCard.onDismiss = { [weak self] in self?.settingsCardDismissed() }
@@ -174,15 +178,20 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
 
     /// The ••• button's frame on screen, from the panel's fixed layout. In window mode the panel is
     /// centered in the window, 12 pt below the top of its content.
+    /// Beside the menu bar panel the card is as tall as the panel; beside the window it keeps its own size.
     private func makeSettingsCard() -> SettingsCard {
-        SettingsCard(opensInWindow: opensInWindow, loginStatus: SMAppService.mainApp.status,
-                     showsConfirmations: showsConfirmations,
-                     hasShortcutProblem: problems.values.contains { !$0.isEmpty },
-                     togglePresentation: { [weak self] in self?.togglePresentation() },
-                     toggleLogin: { [weak self] in self?.toggleLogin() },
-                     toggleConfirmations: { [weak self] in self?.toggleConfirmations() },
-                     retry: { [weak self] in self?.retryShortcuts() },
-                     quit: { NSApp.terminate(nil) })
+        let hasShortcutProblem = problems.values.contains { !$0.isEmpty }
+        var card = SettingsCard(opensInWindow: opensInWindow, loginStatus: SMAppService.mainApp.status,
+                                showsConfirmations: showsConfirmations,
+                                hasShortcutProblem: hasShortcutProblem,
+                                togglePresentation: { [weak self] in self?.togglePresentation() },
+                                toggleLogin: { [weak self] in self?.toggleLogin() },
+                                toggleConfirmations: { [weak self] in self?.toggleConfirmations() },
+                                retry: { [weak self] in self?.retryShortcuts() },
+                                quit: { NSApp.terminate(nil) })
+        card.rowHeight = SettingsCard.rowHeight(matching: opensInWindow ? nil : activityPanel.window.frame.height,
+                                                hasShortcutProblem: hasShortcutProblem)
+        return card
     }
 
     private func toggleConfirmations() {
