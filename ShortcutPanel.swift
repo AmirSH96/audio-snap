@@ -104,15 +104,16 @@ struct ShortcutPanel: View {
         VStack(alignment: .leading, spacing: 0) {
             header
             deviceList
-                .padding(inset)
+                .padding(.horizontal, inset)
+                .padding(.top, 4)
+                .padding(.bottom, inset)
             if let status, !status.isEmpty, status != "Audio Snap" {
                 Text(status)
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, contentInset)
-                    .padding(.top, 2)
-                    .padding(.bottom, 12)
+                    .padding(.bottom, 8)
                     .accessibilityAddTraits(.updatesFrequently)
             }
         }
@@ -137,9 +138,9 @@ struct ShortcutPanel: View {
             circleButton("ellipsis", size: 13, label: showsSettings ? "Close settings" : "Audio Snap settings",
                          highlighted: showsSettings, action: toggleSettings)
         }
-        .frame(minHeight: 26)
+        .frame(minHeight: 24)
         .padding(.horizontal, contentInset)
-        .padding(.top, 10)
+        .padding(.top, 6)
     }
 
     private func circleButton(_ symbol: String, size: CGFloat, label: String, highlighted: Bool = false,
@@ -148,7 +149,7 @@ struct ShortcutPanel: View {
             Image(systemName: symbol)
                 .font(.system(size: size, weight: .semibold))
                 .foregroundStyle(accent)
-                .frame(width: 26, height: 26)
+                .frame(width: 24, height: 24)
                 .modifier(GlassBackground(shape: Circle(), tint: highlighted ? accent.opacity(0.25) : nil, interactive: true,
                                           fallbackFill: Color.primary.opacity(highlighted ? 0.14 : 0.06)))
                 .contentShape(Circle())
@@ -213,7 +214,7 @@ struct ShortcutPanel: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, contentInset - inset)
-        .padding(.vertical, 6)
+        .padding(.vertical, 4)
     }
 
     private func footerButton(_ title: String, action: @escaping () -> Void) -> some View {
@@ -221,7 +222,7 @@ struct ShortcutPanel: View {
             .buttonStyle(.link)
             .font(.system(size: 11, weight: .medium))
             .padding(.horizontal, contentInset - inset)
-            .padding(.vertical, 6)
+            .padding(.vertical, 4)
     }
 
     private func deviceStatus(_ device: ShortcutPanelDevice) -> String {
@@ -248,7 +249,7 @@ struct ShortcutPanel: View {
         .accessibilityHidden(true)
     }
 
-    /// One 42 pt line per device. Clicking the row plays on it (connecting first for Bluetooth);
+    /// One 38 pt line per device. Clicking the row plays on it (connecting first for Bluetooth);
     /// the chip on the right records its shortcut.
     private func deviceRow(_ device: ShortcutPanelDevice) -> some View {
         let hovered = hoveredID == device.id
@@ -290,8 +291,8 @@ struct ShortcutPanel: View {
             }
         }
         .padding(.horizontal, contentInset - inset)
-        .padding(.vertical, 7)
-        .frame(minHeight: 42)
+        .padding(.vertical, 4)
+        .frame(minHeight: 38)
         .background(shape.fill(device.isRecording ? accent.opacity(0.12) : (hovered && canAct ? Color.primary.opacity(0.06) : .clear)))
         .modifier(PlayingRowGlass(active: device.isAudioOutput, accent: accent, radius: rowRadius))
         .onHover { inside in
