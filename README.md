@@ -215,7 +215,17 @@ The tests use synthetic devices. Real Bluetooth connections and call behavior ne
 
 ### Project layout
 
-| File | Role |
+```
+audio-snap/
+├── Sources/      Swift source for the app
+├── Resources/    Info.plist and the app icon
+├── Tests/        Unit tests (bash Tests/run.sh)
+├── docs/         Images used in this README
+├── build.sh      Builds and signs the app
+└── install.sh    The one-line installer
+```
+
+| Source file | Role |
 | :-- | :-- |
 | `App.swift` | App lifecycle, menu bar item, shortcut recording and bindings, and actions |
 | `ActivityPanel.swift` | The menu bar panel window |
@@ -227,10 +237,6 @@ The tests use synthetic devices. Real Bluetooth connections and call behavior ne
 | `MainWindow.swift` | Window mode |
 | `SettingsCard.swift` | The settings card that opens beside the panel from the ••• button |
 | `ShortcutPanel.swift` | The main panel interface |
-| `Info.plist` | Bundle metadata, version, and Bluetooth usage text |
-| `build.sh` | Builds and signs the app |
-| `install.sh` | The one-line installer |
-| `Tests/` | Unit tests, run with `bash Tests/run.sh` |
 
 ## License
 

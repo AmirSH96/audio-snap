@@ -8,7 +8,7 @@ icon_name="AudioSnapIcon"
 # macOS keys permissions such as Bluetooth to the signature. An ad hoc signature changes with
 # every build; set AUDIO_SNAP_SIGN_IDENTITY to a keychain identity to keep them across rebuilds.
 sign_identity="${AUDIO_SNAP_SIGN_IDENTITY:--}"
-icon="$source_dir/$icon_name.icon"
+icon="$source_dir/Resources/$icon_name.icon"
 if [[ ! -d "$icon" ]]; then
     printf '%s\n' "error: required app icon not found: $icon" >&2
     exit 1
@@ -26,7 +26,7 @@ test -f "$app/Contents/Resources/$icon_name.icns"
 read -r -a archs <<< "${AUDIO_SNAP_ARCHS:-arm64 x86_64}"
 sources=()
 for name in ActivityPanel App AudioOutputs Bluetooth ConnectionFeedback DeviceBindings Hotkeys MainWindow SettingsCard ShortcutPanel; do
-    sources+=("$source_dir/$name.swift")
+    sources+=("$source_dir/Sources/$name.swift")
 done
 slices=()
 for arch in "${archs[@]}"; do
@@ -37,7 +37,7 @@ for arch in "${archs[@]}"; do
     slices+=("$cache/AudioSnap-$arch")
 done
 lipo -create "${slices[@]}" -output "$app/Contents/MacOS/AudioSnap"
-cp "$source_dir/Info.plist" "$app/Contents/Info.plist"
+cp "$source_dir/Resources/Info.plist" "$app/Contents/Info.plist"
 if xattr -p com.apple.FinderInfo "$app" >/dev/null 2>&1; then
     xattr -d com.apple.FinderInfo "$app"
 fi
