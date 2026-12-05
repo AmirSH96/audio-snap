@@ -188,22 +188,13 @@ struct ShortcutPanel: View {
                     Label("Show in Window", systemImage: "macwindow")
                 }
             }
-            Button(action: toggleLogin) {
-                if loginStatus == .enabled {
-                    Label("Open at Login", systemImage: "checkmark")
-                } else if loginStatus == .requiresApproval {
-                    Label("Approve Open at Login…", systemImage: "exclamationmark.circle")
-                } else {
-                    Text("Open at Login")
-                }
+            // Toggles render as native menu items with a checkmark; a Label's image does not show in a menu.
+            if loginStatus == .requiresApproval {
+                Button("Approve Open at Login…", action: toggleLogin)
+            } else {
+                Toggle("Open at Login", isOn: Binding(get: { loginStatus == .enabled }, set: { _ in toggleLogin() }))
             }
-            Button(action: toggleConfirmations) {
-                if showsConfirmations {
-                    Label("Show Confirmations", systemImage: "checkmark")
-                } else {
-                    Text("Show Confirmations")
-                }
-            }
+            Toggle("Show Confirmations", isOn: Binding(get: { showsConfirmations }, set: { _ in toggleConfirmations() }))
             if devices.contains(where: { $0.warning != nil }) {
                 Button("Retry Shortcuts", action: retry)
             }
