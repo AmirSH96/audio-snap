@@ -179,6 +179,20 @@ Allow Bluetooth for Audio Snap in **System Settings › Privacy & Security › B
 
 </details>
 
+<details>
+<summary><b>macOS keeps asking for Bluetooth access</b></summary>
+<br>
+
+macOS ties the Bluetooth permission to the app's signature. After a rebuild with the default ad hoc signature, or a switch to a new signing identity, the saved permission no longer matches the app, so macOS asks again even though Audio Snap still looks allowed in System Settings. Reset it once, then choose Allow at the next prompt:
+
+```sh
+tccutil reset BluetoothAlways app.local.bluetoothshortcuts
+```
+
+To keep the permission across future rebuilds, sign with a stable identity as described in [Build](#build).
+
+</details>
+
 ## Development
 
 ```sh
