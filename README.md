@@ -31,13 +31,13 @@ Send your Mac's sound to AirPods, headphones, or speakers with one keyboard shor
 Audio Snap needs macOS 13 Ventura or later. On macOS 26 and later it uses the Liquid Glass look. Paste this into Terminal. It downloads the release into `/Applications`, checks its checksum and signature, and opens the app. Run the latest release's command to update.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/macutility/audio-snap/v1.12.1/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/macutility/audio-snap/v1.12.2/install.sh | bash
 ```
 
 To install without opening the app:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/macutility/audio-snap/v1.12.1/install.sh | bash -s -- --no-open
+curl -fsSL https://raw.githubusercontent.com/macutility/audio-snap/v1.12.2/install.sh | bash -s -- --no-open
 ```
 
 <details>

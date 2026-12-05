@@ -1,6 +1,6 @@
 #!/bin/bash
 # Installs or updates Audio Snap (macOS 13 or later).
-# Usage: curl -fsSL https://raw.githubusercontent.com/macutility/audio-snap/v1.12.1/install.sh | bash
+# Usage: curl -fsSL https://raw.githubusercontent.com/macutility/audio-snap/v1.12.2/install.sh | bash
 # Options: --no-open   install without launching the app
 #
 # Everything runs inside main(), called on the last line, so a download that
@@ -11,8 +11,8 @@ main() {
 
     # Each release pins its own download and that file's SHA-256, so a
     # replaced or tampered release asset is refused before anything runs.
-    local version="1.12.1"
-    local sha256="ac3b950bac6acb2e1657bbdd51090f7071f17629dfce96698c69d51de8f09453"
+    local version="1.12.2"
+    local sha256="ca7d3c382e616ed25910140b3b64b96973d305eee7eded26a5f29bc1a54c8b0e"
     local url="https://github.com/macutility/audio-snap/releases/download/v${version}/Audio-Snap.zip"
     # The app must also be signed by Audio Snap's own certificate, not just
     # carry an intact signature.
@@ -41,9 +41,12 @@ main() {
         exit 1
     fi
 
+    # The path is fixed into the trap now, so cleanup still works after
+    # main() returns and its local variables are gone.
     local tmp
     tmp="$(mktemp -d)"
-    trap 'rm -rf "$tmp"' EXIT
+    # shellcheck disable=SC2064
+    trap "rm -rf '$tmp'" EXIT
 
     echo "Downloading Audio Snap $version..."
     if ! curl -fL --progress-bar "$url" -o "$tmp/Audio-Snap.zip"; then
