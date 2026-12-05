@@ -2,8 +2,8 @@ import AppKit
 import ServiceManagement
 import SwiftUI
 
-/// The settings card. It opens in its own small glass window beside the panel, like a menu,
-/// so it never covers the device list.
+/// The settings card. It opens in its own small glass window that drops down from the ••• button,
+/// like the pull-down menu it replaced.
 struct SettingsCard: View {
     let opensInWindow: Bool
     let loginStatus: SMAppService.Status
@@ -17,8 +17,16 @@ struct SettingsCard: View {
 
     static let width: CGFloat = 244
     static let radius: CGFloat = 14
-    private let padding: CGFloat = 6
-    private let rowHeight: CGFloat = 28
+    private static let padding: CGFloat = 6
+    private static let rowHeight: CGFloat = 28
+    private var padding: CGFloat { Self.padding }
+    private var rowHeight: CGFloat { Self.rowHeight }
+
+    /// Every row has a fixed height, so the card's size is known without measuring the view.
+    static func size(hasShortcutProblem: Bool) -> NSSize {
+        let rows = 4 + (hasShortcutProblem ? 1 : 0)
+        return NSSize(width: width, height: padding * 2 + CGFloat(rows) * rowHeight + 9)
+    }
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
@@ -99,8 +107,8 @@ struct SettingsCard: View {
     }
 }
 
-/// Shows the settings card in a borderless glass window attached beside a parent window:
-/// to its left, or to its right when there is no room on the left.
+/// Shows the settings card in a borderless glass window that drops down from the ••• button,
+/// like the pull-down menu it replaced, and may extend past the panel's edge.
 final class SettingsCardWindow {
     /// Called when the card closes itself: Esc, or focus moving elsewhere.
     var onDismiss: (() -> Void)?
@@ -110,6 +118,7 @@ final class SettingsCardWindow {
     private let window = CardWindow(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true)
     private let container = NSView()
     private var hostingView: NSHostingView<SettingsCard>?
+    private var anchor = NSRect.zero
     /// Liquid Glass on macOS 26 and later, a blurred menu material before that, nothing with Reduce Transparency.
     private let backdrop: NSView? = {
         if NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency { return nil }
@@ -144,9 +153,11 @@ final class SettingsCardWindow {
         window.onResignKey = { [weak self] in self?.dismiss() }
     }
 
-    func show(_ card: SettingsCard, beside parent: NSWindow) {
+    /// `anchor` is the ••• button's frame in screen coordinates.
+    func show(_ card: SettingsCard, below anchor: NSRect, in parent: NSWindow) {
+        self.anchor = anchor
         install(card)
-        place(beside: parent)
+        place(on: parent.screen)
         if window.parent !== parent {
             window.parent?.removeChildWindow(window)
             parent.addChildWindow(window, ordered: .above)
@@ -166,7 +177,7 @@ final class SettingsCardWindow {
     func update(_ card: SettingsCard) {
         guard isShown else { return }
         install(card)
-        if let parent = window.parent { place(beside: parent) }
+        place(on: window.parent?.screen)
     }
 
     func hide() {
@@ -189,26 +200,23 @@ final class SettingsCardWindow {
             host.rootView = card
         } else {
             host = NSHostingView(rootView: card)
-            host.sizingOptions = []
             container.addSubview(host)
             hostingView = host
         }
-        let size = host.fittingSize
+        let size = SettingsCard.size(hasShortcutProblem: card.hasShortcutProblem)
         container.frame = NSRect(origin: .zero, size: size)
         backdrop?.frame = container.bounds
         host.frame = container.bounds
         window.setContentSize(size)
     }
 
-    private func place(beside parent: NSWindow) {
+    /// Like a pull-down menu: the card's left edge lines up with the button's, just below it,
+    /// shifted left only if it would run off the screen.
+    private func place(on screen: NSScreen?) {
         let size = window.frame.size
-        let frame = parent.frame
-        let visible = (parent.screen ?? NSScreen.main)?.visibleFrame ?? frame
-        let gap: CGFloat = 8
-        var x = frame.minX - gap - size.width
-        if x < visible.minX + 8 { x = frame.maxX + gap }
-        x = min(max(x, visible.minX + 8), visible.maxX - size.width - 8)
-        let y = max(frame.maxY - size.height, visible.minY + 8)
+        let visible = (screen ?? NSScreen.main)?.visibleFrame ?? NSRect(origin: .zero, size: size)
+        let x = min(max(anchor.minX, visible.minX + 8), visible.maxX - size.width - 8)
+        let y = max(anchor.minY - 6 - size.height, visible.minY + 8)
         window.setFrameOrigin(NSPoint(x: x, y: y))
     }
 }

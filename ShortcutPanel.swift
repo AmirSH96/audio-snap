@@ -68,7 +68,11 @@ struct ShortcutPanel: View {
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @State private var hoveredID: String? = nil
 
-    private let panelWidth: CGFloat = 340
+    static let width: CGFloat = 340
+    /// The ••• button's left and bottom edges, measured from the panel's top-right corner.
+    /// The settings card drops down from there.
+    static let settingsButtonOffset = CGSize(width: 16 + 26, height: 10 + 26)
+    private var panelWidth: CGFloat { Self.width }
 
     private var accent: Color {
         colorScheme == .dark ? Color(red: 0.71, green: 0.73, blue: 1) : Color(red: 0.23, green: 0.23, blue: 0.64)

@@ -127,7 +127,7 @@ Click a row, or press its shortcut, to play on that device:
 
 A connected Bluetooth device appears once, under the name macOS shows for it.
 
-A small on-screen badge confirms each action: connected, switched, already active, or unavailable. To hide the success badges, click **•••** to open the settings card beside the panel and turn off **Show Confirmations**. Problems such as an unavailable device still show, so a shortcut never fails silently. Settings also holds **Show as Window**, **Open at Login**, **Retry Shortcuts** when a shortcut failed, and **Quit Audio Snap**.
+A small on-screen badge confirms each action: connected, switched, already active, or unavailable. To hide the success badges, click **•••** to open the settings menu and turn off **Show Confirmations**. Problems such as an unavailable device still show, so a shortcut never fails silently. Settings also holds **Show as Window**, **Open at Login**, **Retry Shortcuts** when a shortcut failed, and **Quit Audio Snap**.
 
 ## How it works
 
@@ -212,7 +212,7 @@ The tests use synthetic devices. Real Bluetooth connections and call behavior ne
 | `Bluetooth.swift` | Paired Bluetooth devices and connections |
 | `Hotkeys.swift` | Shortcut parsing and global hotkey registration |
 | `DeviceBindings.swift` | Saved shortcut assignments |
-| `SettingsCard.swift` | The settings card that opens beside the panel |
+| `SettingsCard.swift` | The settings menu that drops down from the ••• button |
 | `ShortcutPanel.swift` | The main panel interface |
 | `ActivityPanel.swift` | The menu bar panel window |
 | `MainWindow.swift` | Window mode |
