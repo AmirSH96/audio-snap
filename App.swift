@@ -28,6 +28,7 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
     private var registry: AudioHotkeyRegistry?
     private var outputObservation: AudioOutputs.Observation?
     private var recordingID: String?
+    private var outputNames: [String: String] = [:]
     private var recordingMonitor: Any?
     private var bindings: [DeviceBinding] = []
     private var bindingsReadable = true
@@ -246,13 +247,29 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
     }
 
     private func currentRows() -> [DeviceRow] {
-        var rows = outputs.map { device in
+        let bound = Set(bindings.map(\.target))
+        var merged = Set<String>()
+        var connected: [DeviceRow] = []
+        var disconnected: [DeviceRow] = []
+        for device in bluetoothDevices {
+            // A connected Bluetooth device is also a playback output. Show it once, as its Bluetooth row,
+            // under the name macOS gives its output, and remember that name for when it disconnects.
+            let output = outputs.first { $0.transport == "Bluetooth" && BluetoothAudio.output($0, belongsTo: device.id) }
+            if let output {
+                outputNames[device.id] = output.name
+                if !bound.contains(.playbackOutput(uid: output.uid)) { merged.insert(output.uid) }
+            }
+            let row = DeviceRow(target: .bluetooth(address: device.id), name: outputNames[device.id] ?? device.name,
+                                isConnected: device.isConnected || output != nil,
+                                isAudioOutput: output?.isDefault ?? false)
+            if row.isConnected { connected.append(row) } else { disconnected.append(row) }
+        }
+        let outputRows = outputs.filter { !merged.contains($0.uid) }.map { device in
             DeviceRow(target: .playbackOutput(uid: device.uid), name: device.name, detail: device.transport,
                       isAvailable: device.isSelectable, isConnected: true, isAudioOutput: device.isDefault)
         }
-        rows += bluetoothDevices.map { device in
-            DeviceRow(target: .bluetooth(address: device.id), name: device.name, isConnected: device.isConnected)
-        }
+        var rows = (outputRows + connected).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        rows += disconnected
         let known = Set(rows.map(\.target))
         for binding in bindings where !known.contains(binding.target) {
             rows.append(DeviceRow(target: binding.target, name: fallbackName(for: binding.target), isAvailable: false))
@@ -392,7 +409,7 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
         guard let row = currentRows().first(where: { $0.target.id == id }) else { return }
         do {
             try save(target: row.target, hotkey: hotkey)
-            report("Shortcut saved")
+            report("Audio Snap")
         } catch {
             problems[id] = error.localizedDescription
             refreshPanel()
@@ -464,7 +481,7 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
         case .playbackOutput(let uid):
             pendingTarget = target
             connectionFeedback.show(.switching, device: name)
-            report("Switching playback output…")
+            refreshPanel()
             AudioOutputs.select(uid: uid) { [weak self] result in
                 guard let self else { return }
                 switch result {
@@ -499,7 +516,7 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
         }
         pendingTarget = .bluetooth(address: address)
         connectionFeedback.show(.connecting, device: name)
-        report("Connecting to \(name)…")
+        refreshPanel()
         BluetoothAudio.connect(id: address) { [weak self] result in
             guard let self else { return }
             switch result {
@@ -544,7 +561,11 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
         pendingTarget = nil
         connectionFeedback.show(state, device: name)
         logger.info("Audio action finished")
-        report(message)
+        // Success shows in the row and the on-screen badge; only problems stay in the panel.
+        switch state {
+        case .connected, .alreadyConnected, .outputSelected, .alreadySelected: report("Audio Snap")
+        default: report(message)
+        }
     }
 
     private func report(_ message: String) {

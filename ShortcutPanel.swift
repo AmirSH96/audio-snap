@@ -82,112 +82,78 @@ struct ShortcutPanel: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @State private var hoveredID: String? = nil
 
-    private let panelWidth: CGFloat = 404
+    private let panelWidth: CGFloat = 340
 
     private var accent: Color {
         colorScheme == .dark ? Color(red: 0.71, green: 0.73, blue: 1) : Color(red: 0.23, green: 0.23, blue: 0.64)
     }
 
     private var panelBacking: Color {
-        colorScheme == .dark ? Color(red: 0.09, green: 0.10, blue: 0.16) : Color(red: 0.95, green: 0.96, blue: 0.99)
-    }
-
-    private var rowBacking: Color {
-        colorScheme == .dark ? Color(red: 0.15, green: 0.17, blue: 0.24) : .white
+        colorScheme == .dark ? Color(red: 0.09, green: 0.10, blue: 0.16) : Color(red: 0.97, green: 0.97, blue: 0.99)
     }
 
     private var panelEdge: Color {
         colorScheme == .dark ? Color(red: 0.38, green: 0.42, blue: 0.58) : Color(red: 0.53, green: 0.55, blue: 0.69)
     }
 
+    private var lineColor: Color {
+        Color.primary.opacity(contrast == .increased ? 0.34 : 0.17)
+    }
+
     private var panelShape: RoundedRectangle { RoundedRectangle(cornerRadius: 19, style: .continuous) }
+
+    /// In the menu bar panel the window supplies a glass or blurred backdrop, so the content stays clear.
+    private var translucentBacking: Bool { !reduceTransparency && !opensInWindow }
+
+    private var isBusy: Bool { devices.contains(where: \.isConnecting) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            VStack(alignment: .leading, spacing: 11) {
-                deviceList
-
-                if let status, !status.isEmpty, status != "Audio Snap" {
-                    statusLine(status)
-                }
+            deviceList
+                .padding(6)
+            if let status, !status.isEmpty, status != "Audio Snap" {
+                Divider()
+                Text(status)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .accessibilityAddTraits(.updatesFrequently)
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 15)
         }
         .frame(width: panelWidth)
-        .background(panelBacking, in: panelShape)
-        .overlay { panelShape.strokeBorder(panelEdge, lineWidth: contrast == .increased ? 1.5 : 1).allowsHitTesting(false) }
+        .background { if !translucentBacking { panelShape.fill(panelBacking) } }
+        .overlay {
+            if !translucentBacking {
+                panelShape.strokeBorder(panelEdge.opacity(contrast == .increased ? 1 : 0.55), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+        }
         .clipShape(panelShape)
         .tint(accent)
     }
 
-    private var headerContent: some View {
-        let badgeSize: CGFloat = opensInWindow ? 47 : 36
-        return HStack(spacing: opensInWindow ? 13 : 10) {
-            Image(systemName: "headphones")
-                .font(.system(size: opensInWindow ? 22 : 18, weight: .medium))
-                .foregroundStyle(accent)
-                .frame(width: badgeSize, height: badgeSize)
-                .modifier(ShortcutGlass(cornerRadius: opensInWindow ? 17 : 12, interactive: false))
-                .accessibilityHidden(true)
-
+    private var header: some View {
+        HStack(spacing: 8) {
             Text("Audio Snap")
-                .font(.system(size: opensInWindow ? 23 : 20, weight: .semibold))
-                .tracking(-0.65)
+                .font(.system(size: 13, weight: .semibold))
                 .accessibilityAddTraits(.isHeader)
-
-            Spacer(minLength: 9)
+            Spacer(minLength: 8)
             settingsMenu
         }
-    }
-
-    private var header: some View {
-        Group {
-            if #available(macOS 26.0, *), !reduceTransparency {
-                GlassEffectContainer(spacing: 12) { headerContent }
-            } else {
-                headerContent
-            }
-        }
-        .padding(.horizontal, opensInWindow ? 17 : 16)
-        .padding(.vertical, opensInWindow ? 17 : 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(alignment: .topTrailing) {
-            if !reduceTransparency {
-                ZStack(alignment: .topTrailing) {
-                    RadialGradient(
-                        colors: [accent.opacity(colorScheme == .dark ? 0.23 : 0.15), accent.opacity(0)],
-                        center: .topLeading,
-                        startRadius: 8,
-                        endRadius: 273
-                    )
-                    if opensInWindow {
-                        ForEach(0..<3) { index in
-                            Circle()
-                                .strokeBorder(.primary.opacity(contrast == .increased ? 0.14 : 0.075), lineWidth: 1)
-                                .frame(width: CGFloat(112 + 34 * index), height: CGFloat(112 + 34 * index))
-                                .offset(x: 25 + CGFloat(index) * 15, y: -35 - CGFloat(index) * 10)
-                        }
-                    }
-                }
-                .clipped()
-                .accessibilityHidden(true)
-            }
-        }
+        .padding(.leading, 14)
+        .padding(.trailing, 6)
+        .padding(.vertical, 5)
         .overlay(alignment: .bottom) { Divider() }
     }
 
     private var settingsMenu: some View {
         Menu {
-            Button(action: togglePresentation) {
-                if opensInWindow {
-                    Label("Show in Menu Bar", systemImage: "menubar.rectangle")
-                } else {
-                    Label("Show in Window", systemImage: "macwindow")
-                }
-            }
+            Button(opensInWindow ? "Show in Menu Bar" : "Show in Window", action: togglePresentation)
             // Toggles render as native menu items with a checkmark; a Label's image does not show in a menu.
             if loginStatus == .requiresApproval {
                 Button("Approve Open at Login…", action: toggleLogin)
@@ -202,8 +168,9 @@ struct ShortcutPanel: View {
             Button("Quit Audio Snap", action: quit)
         } label: {
             Image(systemName: "ellipsis")
-                .font(.system(size: 15, weight: .semibold))
-                .frame(width: 30, height: 30)
+                .font(.system(size: 13, weight: .semibold))
+                .frame(width: 26, height: 26)
+                .modifier(GlassBackground(shape: Circle(), interactive: true, fallbackFill: .clear))
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
@@ -212,259 +179,181 @@ struct ShortcutPanel: View {
         .help("Settings")
     }
 
-    private func sectionLabel(_ title: String) -> some View {
-        Text(title)
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(.secondary)
-            .padding(.leading, 2)
-            .accessibilityAddTraits(.isHeader)
-    }
-
     private var deviceList: some View {
         ViewThatFits(in: .vertical) {
-            deviceSections.fixedSize(horizontal: false, vertical: true)
-            ScrollView {
-                deviceSections
-            }
-            .frame(height: 288)
+            deviceRows.fixedSize(horizontal: false, vertical: true)
+            ScrollView { deviceRows }
+                .frame(height: 320)
         }
-        .frame(maxHeight: 288)
+        .frame(maxHeight: 320)
     }
 
-    private var deviceSections: some View {
-        let outputs = devices.filter { !$0.isBluetooth }
-        let paired = devices.filter(\.isBluetooth)
-        return VStack(alignment: .leading, spacing: 13) {
-            VStack(alignment: .leading, spacing: 6) {
-                sectionLabel("Playback Outputs")
-                if outputs.isEmpty {
-                    if loadingDevices {
-                        loadingState("Checking playback outputs…")
-                    } else {
-                        sectionNote("No playback outputs found.")
-                    }
-                } else {
-                    ForEach(outputs, content: deviceRow)
-                }
-            }
-
-            VStack(alignment: .leading, spacing: 6) {
-                sectionLabel("Paired Bluetooth")
-                if !bluetoothEnabled {
-                    Button("Explore Bluetooth Devices", action: enableBluetooth)
-                        .controlSize(.small)
-                } else if bluetoothAccessDenied {
-                    sectionNote("Allow Bluetooth access in System Settings → Privacy & Security → Bluetooth.")
-                    Button("Check Bluetooth Access", action: enableBluetooth)
-                        .controlSize(.small)
-                } else if loadingBluetooth {
-                    loadingState("Checking paired devices…")
-                } else if paired.allSatisfy({ !$0.isAvailable }) {
-                    sectionNote("Pair headphones or speakers in System Settings → Bluetooth.")
-                    Button("Refresh Bluetooth Devices", action: enableBluetooth)
-                        .controlSize(.small)
-                }
-                ForEach(paired, content: deviceRow)
-            }
+    @ViewBuilder
+    private var deviceRows: some View {
+        if #available(macOS 26.0, *), !reduceTransparency {
+            GlassEffectContainer(spacing: 6) { rowStack }
+        } else {
+            rowStack
         }
     }
 
-    private func loadingState(_ message: String) -> some View {
-        HStack(spacing: 8) {
-            ProgressView().controlSize(.small)
-            sectionNote(message)
+    private var rowStack: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if devices.isEmpty, loadingDevices {
+                note("Looking for audio devices…", loading: true)
+            }
+            ForEach(devices, content: deviceRow)
+            bluetoothFooter
         }
     }
 
-    private func sectionNote(_ message: String) -> some View {
-        Text(message)
-            .font(.system(size: 12))
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.leading, 2)
+    @ViewBuilder
+    private var bluetoothFooter: some View {
+        if !bluetoothEnabled {
+            footerButton("Explore Bluetooth Devices", action: enableBluetooth)
+        } else if bluetoothAccessDenied {
+            note("Allow Bluetooth for Audio Snap in System Settings › Privacy & Security › Bluetooth.")
+            footerButton("Check Bluetooth Access", action: enableBluetooth)
+        } else if loadingBluetooth {
+            note("Checking paired devices…", loading: true)
+        } else if !devices.contains(where: { $0.isBluetooth && $0.isAvailable }) {
+            note("Pair headphones or speakers in System Settings › Bluetooth.")
+            footerButton("Refresh Bluetooth Devices", action: enableBluetooth)
+        }
+    }
+
+    private func note(_ message: String, loading: Bool = false) -> some View {
+        HStack(spacing: 7) {
+            if loading { ProgressView().controlSize(.small) }
+            Text(message)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+    }
+
+    private func footerButton(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .buttonStyle(.link)
+            .font(.system(size: 11, weight: .medium))
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
     }
 
     private func deviceStatus(_ device: ShortcutPanelDevice) -> String {
-        let state: String
-        if device.isAudioOutput {
-            state = "Current output"
-        } else if !device.isAvailable {
-            state = "Unavailable"
-        } else if device.isBluetooth {
-            state = device.isConnected ? "Connected" : "Paired"
-        } else {
-            state = "Ready"
-        }
-        return device.detail.isEmpty ? state : "\(device.detail) · \(state)"
+        if device.isConnecting { return device.isBluetooth ? "Connecting…" : "Switching…" }
+        if device.isAudioOutput { return "Playing" }
+        if !device.isAvailable { return "Unavailable" }
+        if device.isBluetooth { return device.isConnected ? "Connected" : "Not connected" }
+        return device.detail.isEmpty ? "Ready" : device.detail
     }
 
+    /// One line per device. Clicking the row plays on it (connecting first for Bluetooth);
+    /// the chip on the right records its shortcut.
     private func deviceRow(_ device: ShortcutPanelDevice) -> some View {
-        let isActive = device.isAudioOutput || (device.isBluetooth && device.isAvailable && device.isConnected)
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
-                Image(systemName: deviceSymbol(device.name))
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(isActive ? accent : .secondary)
-                    .frame(width: 36, height: 36)
-                    .background(
-                        (isActive ? accent.opacity(0.09) : Color.primary.opacity(0.045)),
-                        in: RoundedRectangle(cornerRadius: 11)
-                    )
-                    .accessibilityHidden(true)
-
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(device.name)
-                        .font(.system(size: 13, weight: .semibold))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                        .help(device.name)
-                    HStack(spacing: 5) {
-                        Circle()
-                            .fill(isActive ? accent : Color.secondary.opacity(0.7))
-                            .frame(width: 5, height: 5)
-                            .accessibilityHidden(true)
+        let hovered = hoveredID == device.id
+        let canAct = device.isAvailable && !device.isAudioOutput && !isBusy
+        return VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 8) {
+                HStack(spacing: 9) {
+                    Image(systemName: deviceSymbol(device.name))
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(device.isAudioOutput ? accent : .secondary)
+                        .frame(width: 22)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(device.name)
+                            .font(.system(size: 13, weight: device.isAudioOutput ? .semibold : .regular))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
                         Text(deviceStatus(device))
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.secondary)
+                            .font(.system(size: 11))
+                            .foregroundStyle(device.isAudioOutput ? accent : .secondary)
                             .lineLimit(1)
                     }
+                    Spacer(minLength: 4)
                 }
-
-                Spacer(minLength: 6)
-                actionControl(device, isActive: isActive)
-            }
-
-            shortcutButton(device)
-                .padding(.leading, 45)
-
-            if let warning = device.warning, !warning.isEmpty {
-                HStack(alignment: .top, spacing: 6) {
-                    Image(systemName: "exclamationmark.circle")
-                        .accessibilityHidden(true)
-                    Text(warning)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 1)
-                }
-                .font(.system(size: 11))
-                .foregroundStyle(.secondary)
-                .padding(.leading, 45)
-            }
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(alignment: .center) {
-            RoundedRectangle(cornerRadius: 16)
-                .fill(rowBacking)
-                .overlay {
-                    if device.isRecording || device.isAudioOutput {
-                        RoundedRectangle(cornerRadius: 16).fill(accent.opacity(colorScheme == .dark ? 0.12 : 0.065))
-                    }
-                }
-        }
-        .overlay {
-            RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(device.isRecording || device.isAudioOutput ? accent.opacity(0.48) : lineColor, lineWidth: 1)
-                .allowsHitTesting(false)
-        }
-    }
-
-    @ViewBuilder
-    private func actionControl(_ device: ShortcutPanelDevice, isActive: Bool) -> some View {
-        if device.isConnecting {
-            ProgressView().controlSize(.small)
-                .accessibilityLabel(device.isBluetooth ? "Connecting to \(device.name)" : "Switching output to \(device.name)")
-        } else if isActive {
-            Image(systemName: device.isAudioOutput ? "checkmark.circle.fill" : "checkmark.circle")
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(accent)
-                .accessibilityHidden(true)
-        } else if device.isAvailable {
-            deviceAction(device)
-        }
-    }
-
-    @ViewBuilder
-    private func deviceAction(_ device: ShortcutPanelDevice) -> some View {
-        let button = Button {
-            connect(device.id)
-        } label: {
-            Text(device.isBluetooth ? "Connect" : "Switch Output")
-                .font(.system(size: 11, weight: .semibold))
-        }
-        .accessibilityLabel(device.isBluetooth ? "Connect \(device.name) over Bluetooth" : "Switch playback output to \(device.name)")
-        .disabled(devices.contains(where: \.isConnecting))
-        .controlSize(.small)
-
-        if #available(macOS 26.0, *), !reduceTransparency {
-            button.buttonStyle(.glass)
-        } else {
-            button.buttonStyle(.bordered)
-        }
-    }
-
-    private func shortcutButton(_ device: ShortcutPanelDevice) -> some View {
-        HStack(spacing: 6) {
-            Button {
-                if device.isRecording { cancelRecording() } else { startRecording(device.id) }
-            } label: {
-                HStack(spacing: 5) {
-                    if device.isRecording {
-                        Label("Press a shortcut…", systemImage: "record.circle")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(accent)
-                        Spacer(minLength: 2)
-                        Text("esc to cancel")
-                            .font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(.secondary)
-                    } else {
-                        Label("Record Shortcut", systemImage: "keyboard")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(accent)
-                        Spacer(minLength: 2)
-                        ForEach(Array(device.keycaps.enumerated()), id: \.offset) { _, key in
-                            Text(key)
-                                .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                                .frame(minWidth: 22, minHeight: 22)
-                                .padding(.horizontal, key.count > 1 ? 3 : 0)
-                                .foregroundStyle(.primary)
-                                .background(colorScheme == .dark ? Color(red: 0.16, green: 0.18, blue: 0.27) : .white, in: RoundedRectangle(cornerRadius: 6))
-                                .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(lineColor, lineWidth: 1) }
-                        }
-                    }
-                }
-                .frame(minHeight: 22)
                 .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(device.isRecording ? "Recording a shortcut for \(device.name)" : "Record shortcut for \(device.name)")
-            .accessibilityValue(device.shortcut ?? "Unassigned")
-            .accessibilityHint(device.isRecording ? "Press a key combination, or Escape to cancel." : "Then press a key combination.")
-            .help(device.isRecording ? "Press a key combination, or Esc to cancel" : "Click, then press a key combination")
+                .onTapGesture { if canAct { connect(device.id) } }
+                .help(canAct ? (device.isBluetooth ? "Connect and play on \(device.name)" : "Play on \(device.name)") : device.name)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(canAct ? .isButton : [])
+                .accessibilityAction(.default) { if canAct { connect(device.id) } }
 
-            if device.shortcut != nil, !device.isRecording {
+                shortcutChip(device, hovered: hovered)
+
+                Group {
+                    if device.isConnecting {
+                        ProgressView().controlSize(.small)
+                    } else if device.isAudioOutput {
+                        Image(systemName: "checkmark")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(accent)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .frame(width: 16)
+            }
+            if let warning = device.warning, !warning.isEmpty {
+                Text(warning)
+                    .font(.system(size: 11))
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 31)
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(device.isRecording ? accent.opacity(0.12) : (hovered && canAct ? Color.primary.opacity(0.06) : .clear))
+        )
+        .modifier(PlayingRowGlass(active: device.isAudioOutput, accent: accent))
+        .onHover { inside in
+            if inside { hoveredID = device.id } else if hoveredID == device.id { hoveredID = nil }
+        }
+    }
+
+    private func shortcutChip(_ device: ShortcutPanelDevice, hovered: Bool) -> some View {
+        let plain = device.keycaps.isEmpty || device.isRecording
+        return HStack(spacing: 4) {
+            if hovered, device.shortcut != nil, !device.isRecording {
                 Button { remove(device.id) } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 13))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.tertiary)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Remove shortcut for \(device.name)")
                 .help("Remove Shortcut")
             }
+            Button {
+                if device.isRecording { cancelRecording() } else { startRecording(device.id) }
+            } label: {
+                Text(chipTitle(device))
+                    .font(.system(size: 11, weight: plain ? .medium : .semibold, design: plain ? .default : .rounded))
+                    .foregroundStyle(device.isRecording ? accent : (device.keycaps.isEmpty ? Color.secondary : Color.primary))
+                    .padding(.horizontal, 8)
+                    .frame(height: 22)
+                    .modifier(GlassBackground(shape: Capsule(), tint: device.isRecording ? accent.opacity(0.3) : nil,
+                                              interactive: true, fallbackFill: Color.primary.opacity(plain ? 0 : 0.06),
+                                              fallbackStroke: device.isRecording ? accent : lineColor))
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(device.isRecording ? "Recording a shortcut for \(device.name)" : "Shortcut for \(device.name)")
+            .accessibilityValue(device.shortcut ?? "None")
+            .accessibilityHint(device.isRecording ? "Press a key combination, or Escape to cancel." : "Click, then press a key combination.")
+            .help(device.isRecording ? "Press a key combination, or Esc to cancel" : "Click, then press a key combination")
         }
     }
 
-    private func statusLine(_ message: String) -> some View {
-        Label(message, systemImage: "waveform")
-            .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 3)
-            .accessibilityAddTraits(.updatesFrequently)
-    }
-
-    private var lineColor: Color {
-        Color.primary.opacity(contrast == .increased ? 0.34 : 0.17)
+    private func chipTitle(_ device: ShortcutPanelDevice) -> String {
+        if device.isRecording { return "Type shortcut…" }
+        if device.keycaps.isEmpty { return "Add Shortcut" }
+        return device.keycaps.joined()
     }
 
     private func deviceSymbol(_ name: String) -> String {
@@ -475,22 +364,53 @@ struct ShortcutPanel: View {
     }
 }
 
-private struct ShortcutGlass: ViewModifier {
-    let cornerRadius: CGFloat
-    let interactive: Bool
+/// Liquid Glass on macOS 26 and later; a plain fill and hairline before that or with Reduce Transparency.
+private struct GlassBackground<S: InsettableShape>: ViewModifier {
+    let shape: S
+    var tint: Color? = nil
+    var interactive = false
+    var fallbackFill: Color
+    var fallbackStroke: Color? = nil
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius)
         if #available(macOS 26.0, *), !reduceTransparency {
-            content.glassEffect(.regular.interactive(interactive && !reduceMotion), in: shape)
-        } else if reduceTransparency {
-            content.background(Color(nsColor: .controlBackgroundColor), in: shape)
+            content.glassEffect(glass, in: shape)
         } else {
-            content.background(.regularMaterial, in: shape)
+            content
+                .background(shape.fill(fallbackFill))
+                .overlay {
+                    if let fallbackStroke { shape.strokeBorder(fallbackStroke, lineWidth: 1) }
+                }
+        }
+    }
+
+    @available(macOS 26.0, *)
+    private var glass: Glass {
+        var glass = Glass.regular
+        if let tint { glass = glass.tint(tint) }
+        return glass.interactive(interactive)
+    }
+}
+
+/// The device that is playing sits on tinted glass.
+private struct PlayingRowGlass: ViewModifier {
+    let active: Bool
+    let accent: Color
+
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
+        if !active {
+            content
+        } else if #available(macOS 26.0, *), !reduceTransparency {
+            content.glassEffect(.regular.tint(accent.opacity(0.22)), in: shape)
+        } else {
+            content.background(shape.fill(accent.opacity(0.10)))
         }
     }
 }

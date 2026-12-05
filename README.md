@@ -17,7 +17,7 @@ Switch speakers, headphones, and Bluetooth devices with one keystroke, right fro
 
 <br>
 
-<img src="docs/screenshot.png" width="444" alt="The Audio Snap panel listing a USB speaker under Playback Outputs and Bluetooth headphones under Paired Bluetooth, each with a recorded shortcut">
+<img src="docs/screenshot.png" width="364" alt="The Audio Snap panel: one row per audio device, AirPods playing with a checkmark, and shortcut chips on the right">
 
 </div>
 
@@ -54,7 +54,7 @@ Press the combination you want and it saves on the spot. Modifiers, punctuation,
 
 ### 🪶 Stays out of the way
 
-Lives in the menu bar, or in a regular window if you prefer. Turn on Open at Login and forget about it.
+Lives in the menu bar as a compact Liquid Glass panel, or in a regular window if you prefer. Turn on Open at Login and forget about it.
 
 </td>
 <td valign="top">
@@ -110,20 +110,22 @@ open "/Applications/Audio Snap.app"
 
 ## Usage
 
-Click the **headphones icon** in the menu bar to open the panel.
+Click the **headphones icon** in the menu bar to open the panel. Each device gets one row, and the one playing now has a checkmark.
 
-1. Find the device under **Playback Outputs** or **Paired Bluetooth**. For Bluetooth, pair the device in System Settings first, then click **Explore Bluetooth Devices**.
-2. Click **Record Shortcut** on its row.
+1. Find the device in the list. For Bluetooth, pair the device in System Settings first, then click **Explore Bluetooth Devices**.
+2. Click **Add Shortcut** on its row, or its current shortcut to change it.
 3. Press a key together with <kbd>⌃</kbd>, <kbd>⌥</kbd>, <kbd>⇧</kbd>, or <kbd>⌘</kbd>, for example <kbd>⌥</kbd> <kbd>⇧</kbd> <kbd>1</kbd>.
 
-That's it: the shortcut saves the moment you press it and works from any app while Audio Snap is running. Press <kbd>Esc</kbd> to cancel. To change a shortcut, record a new one; to clear it, click the **×** next to its keys. If the combination is already taken, Audio Snap tells you and keeps your previous shortcut.
+That's it: the shortcut saves the moment you press it and works from any app while Audio Snap is running. Press <kbd>Esc</kbd> to cancel. To clear a shortcut, hover over its row and click the **×**. If the combination is already taken, Audio Snap tells you and keeps your previous shortcut.
 
-Each device row offers one action, which its shortcut also runs:
+Click a row, or press its shortcut, to play on that device:
 
-| Action | What it does | Good for |
+| Device | What happens | Good for |
 | :-- | :-- | :-- |
-| **Switch Output** | Makes the device the Mac's default playback output | Sending all sound to speakers, a display, or headphones |
-| **Connect** | Connects the device if needed, then makes it the playback output | Jumping back to earbuds or a headset in one keystroke, even when they are already connected |
+| **Speakers, displays, USB** | Becomes the Mac's default playback output | Sending all sound to speakers, a display, or headphones |
+| **Bluetooth** | Connects if needed, then becomes the playback output | Jumping back to earbuds or a headset in one keystroke, even when they are already connected |
+
+A connected Bluetooth device appears once, under the name macOS shows for it.
 
 A small on-screen badge confirms each action: connected, switched, already active, or unavailable. To hide the success badges, turn off **Show Confirmations** in the **•••** menu. Problems such as an unavailable device still show, so a shortcut never fails silently. The menu also holds **Show in Window**, **Open at Login**, **Retry Shortcuts**, and **Quit**.
 
@@ -132,8 +134,8 @@ A small on-screen badge confirms each action: connected, switched, already activ
 ```mermaid
 flowchart LR
     K["⌨️ Your shortcut"] --> A["Audio Snap"]
-    A -- "Switch Output" --> C["Core Audio<br/>default output"]
-    A -- "Connect" --> B["IOBluetooth<br/>connection"]
+    A -- "Output row" --> C["Core Audio<br/>default output"]
+    A -- "Bluetooth row" --> B["IOBluetooth<br/>connection"]
     C --> S["Apps that follow<br/>the system output"]
     B --> C
 ```
@@ -147,7 +149,7 @@ Audio Snap is a small native app built only on Apple frameworks.
 | Bluetooth connections | IOBluetooth `openConnection()` |
 | Open at Login | ServiceManagement `SMAppService` |
 
-It writes exactly one system setting, the default playback output, and only when you press a shortcut or click **Switch Output** or **Connect**. It never changes the microphone, the alert sound device, or any app's own audio settings.
+It writes exactly one system setting, the default playback output, and only when you press a shortcut or click a device. It never changes the microphone, the alert sound device, or any app's own audio settings.
 
 ## Privacy
 

@@ -168,6 +168,21 @@ private final class ActivitySurface: NSView {
     private weak var contentView: NSView?
     private let glyph = NSImageView()
     private let shell = CALayer()
+    /// Liquid Glass on macOS 26 and later, a blurred popover material before that, and nothing
+    /// (an opaque layer) when Reduce Transparency is on.
+    private let backdrop: NSView? = {
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency { return nil }
+        if #available(macOS 26.0, *) {
+            let glass = NSGlassEffectView()
+            glass.cornerRadius = 19
+            return glass
+        }
+        let blur = NSVisualEffectView()
+        blur.material = .popover
+        blur.blendingMode = .behindWindow
+        blur.state = .active
+        return blur
+    }()
     private var animationGeneration = 0
     private var anchorPosition = CGPoint.zero
     private var anchorSize = CGSize.zero
@@ -182,6 +197,7 @@ private final class ActivitySurface: NSView {
         shell.backgroundColor = NSColor.white.cgColor
         shell.cornerCurve = .continuous
         layer?.mask = shell
+        if let backdrop { addSubview(backdrop) }
         glyph.image = NSImage(systemSymbolName: "headphones", accessibilityDescription: nil)
         glyph.imageScaling = .scaleProportionallyDown
         glyph.setAccessibilityElement(false)
@@ -206,6 +222,7 @@ private final class ActivitySurface: NSView {
             shell.position = NSPoint(x: bounds.midX, y: bounds.midY)
         }
         CATransaction.commit()
+        backdrop?.frame = bounds
         contentView?.frame = NSRect(x: (bounds.width - contentSize.width) / 2, y: 0, width: contentSize.width, height: contentSize.height)
         glyph.frame = NSRect(x: glyphPosition.x - 8, y: glyphPosition.y - 8, width: 16, height: 16)
     }
@@ -217,8 +234,9 @@ private final class ActivitySurface: NSView {
 
     private func updateColors() {
         let dark = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-        layer?.backgroundColor = (dark ? NSColor(srgbRed: 0.09, green: 0.10, blue: 0.16, alpha: 1)
-                                       : NSColor(srgbRed: 0.95, green: 0.96, blue: 0.99, alpha: 1)).cgColor
+        layer?.backgroundColor = backdrop != nil ? NSColor.clear.cgColor
+            : (dark ? NSColor(srgbRed: 0.09, green: 0.10, blue: 0.16, alpha: 1)
+                    : NSColor(srgbRed: 0.95, green: 0.96, blue: 0.99, alpha: 1)).cgColor
         glyph.contentTintColor = dark ? NSColor(srgbRed: 0.71, green: 0.73, blue: 1, alpha: 1)
                                      : NSColor(srgbRed: 0.23, green: 0.23, blue: 0.64, alpha: 1)
     }

@@ -57,6 +57,12 @@ enum BluetoothAudio {
         return AudioOutputs.bluetoothOutputSnapshot().first { outputMatchesAddress($0, id: normalizedID) }?.uid
     }
 
+    /// Whether a Core Audio playback device belongs to the paired device with this address.
+    static func output(_ output: AudioOutputs.Device, belongsTo id: String) -> Bool {
+        guard let normalizedID = normalizedAddress(id) else { return false }
+        return outputMatchesAddress(output, id: normalizedID)
+    }
+
     static func loadDevices(completion: @escaping ([Device]) -> Void) {
         queue.async {
             let devices = pairedDevices()
