@@ -2,8 +2,8 @@ import AppKit
 import ServiceManagement
 import SwiftUI
 
-/// The settings card. It opens in its own small glass window that drops down from the ••• button,
-/// like the pull-down menu it replaced.
+/// The settings card. It opens in its own small glass window beside the panel, so it never
+/// covers the device list.
 struct SettingsCard: View {
     let opensInWindow: Bool
     let loginStatus: SMAppService.Status
@@ -107,8 +107,8 @@ struct SettingsCard: View {
     }
 }
 
-/// Shows the settings card in a borderless glass window that drops down from the ••• button,
-/// like the pull-down menu it replaced, and may extend past the panel's edge.
+/// Shows the settings card in a borderless glass window next to the panel, top edges lined up,
+/// on whichever side has room.
 final class SettingsCardWindow {
     /// Called when the card closes itself: Esc, or focus moving elsewhere.
     var onDismiss: (() -> Void)?
@@ -118,7 +118,9 @@ final class SettingsCardWindow {
     private let window = CardWindow(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true)
     private let container = NSView()
     private var hostingView: NSHostingView<SettingsCard>?
-    private var anchor = NSRect.zero
+    /// The side of the panel the card sits on, kept while it is open so updates don't make it jump.
+    private var side: Side = .right
+    private enum Side { case right, left, below }
     /// Liquid Glass on macOS 26 and later, a blurred menu material before that, nothing with Reduce Transparency.
     private let backdrop: NSView? = {
         if NSWorkspace.shared.accessibilityDisplayShouldReduceTransparency { return nil }
@@ -153,31 +155,39 @@ final class SettingsCardWindow {
         window.onResignKey = { [weak self] in self?.dismiss() }
     }
 
-    /// `anchor` is the ••• button's frame in screen coordinates.
-    func show(_ card: SettingsCard, below anchor: NSRect, in parent: NSWindow) {
-        self.anchor = anchor
+    /// Opens the card beside `parent`, outside it, so it never covers the panel.
+    func show(_ card: SettingsCard, beside parent: NSWindow) {
         install(card)
-        place(on: parent.screen)
+        side = preferredSide(for: parent)
+        let target = frame(beside: parent)
         if window.parent !== parent {
             window.parent?.removeChildWindow(window)
             parent.addChildWindow(window, ordered: .above)
         }
         isShown = true
-        let animate = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        window.alphaValue = animate ? 0 : 1
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            window.setFrame(target, display: true)
+            window.alphaValue = 1
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
+        // Slide out a few points from the panel's edge while fading in.
+        let nudge: CGFloat = side == .left ? 6 : side == .right ? -6 : 0
+        window.setFrame(target.offsetBy(dx: nudge, dy: side == .below ? 6 : 0), display: true)
+        window.alphaValue = 0
         window.makeKeyAndOrderFront(nil)
-        if animate {
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.15
-                window.animator().alphaValue = 1
-            }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.18
+            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            window.animator().setFrame(target, display: true)
+            window.animator().alphaValue = 1
         }
     }
 
     func update(_ card: SettingsCard) {
         guard isShown else { return }
         install(card)
-        place(on: window.parent?.screen)
+        if let parent = window.parent { window.setFrame(frame(beside: parent), display: true) }
     }
 
     func hide() {
@@ -210,14 +220,32 @@ final class SettingsCardWindow {
         window.setContentSize(size)
     }
 
-    /// Like a pull-down menu: the card's left edge lines up with the button's, just below it,
-    /// shifted left only if it would run off the screen.
-    private func place(on screen: NSScreen?) {
-        let size = window.frame.size
-        let visible = (screen ?? NSScreen.main)?.visibleFrame ?? NSRect(origin: .zero, size: size)
-        let x = min(max(anchor.minX, visible.minX + 8), visible.maxX - size.width - 8)
-        let y = max(anchor.minY - 6 - size.height, visible.minY + 8)
-        window.setFrameOrigin(NSPoint(x: x, y: y))
+    /// Next to the panel with a small gap and their top edges lined up: on the right, where
+    /// the ••• button is, or on the left when the right side runs off the screen.
+    private static let gap: CGFloat = 8
+
+    private func visibleFrame(of parent: NSWindow) -> NSRect {
+        (parent.screen ?? NSScreen.main)?.visibleFrame ?? parent.frame.insetBy(dx: -1000, dy: -1000)
+    }
+
+    private func preferredSide(for parent: NSWindow) -> Side {
+        let width = window.frame.width, panel = parent.frame, visible = visibleFrame(of: parent)
+        if panel.maxX + Self.gap + width <= visible.maxX - 4 { return .right }
+        if panel.minX - Self.gap - width >= visible.minX + 4 { return .left }
+        return .below
+    }
+
+    private func frame(beside parent: NSWindow) -> NSRect {
+        let size = window.frame.size, panel = parent.frame, visible = visibleFrame(of: parent)
+        var origin: NSPoint
+        switch side {
+        case .right: origin = NSPoint(x: panel.maxX + Self.gap, y: panel.maxY - size.height)
+        case .left: origin = NSPoint(x: panel.minX - Self.gap - size.width, y: panel.maxY - size.height)
+        case .below: origin = NSPoint(x: panel.maxX - size.width, y: panel.minY - Self.gap - size.height)
+        }
+        origin.x = min(max(origin.x, visible.minX + 4), visible.maxX - size.width - 4)
+        origin.y = min(max(origin.y, visible.minY + 4), visible.maxY - size.height)
+        return NSRect(origin: origin, size: size)
     }
 }
 

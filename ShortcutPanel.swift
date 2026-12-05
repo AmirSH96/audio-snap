@@ -69,9 +69,6 @@ struct ShortcutPanel: View {
     @State private var hoveredID: String? = nil
 
     static let width: CGFloat = 340
-    /// The ••• button's left and bottom edges, measured from the panel's top-right corner.
-    /// The settings card drops down from there.
-    static let settingsButtonOffset = CGSize(width: 16 + 26, height: 10 + 26)
     private var panelWidth: CGFloat { Self.width }
 
     private var accent: Color {

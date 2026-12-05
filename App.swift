@@ -145,8 +145,8 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
         stopRecording()
         settingsOpen.toggle()
         if settingsOpen {
-            let (parent, button) = settingsButtonFrame()
-            settingsCard.show(makeSettingsCard(), below: button, in: parent)
+            let parent = opensInWindow ? mainWindow.nsWindow : activityPanel.window
+            settingsCard.show(makeSettingsCard(), beside: parent)
         } else {
             settingsCard.hide()
         }
@@ -174,15 +174,6 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
 
     /// The ••• button's frame on screen, from the panel's fixed layout. In window mode the panel is
     /// centered in the window, 12 pt below the top of its content.
-    private func settingsButtonFrame() -> (NSWindow, NSRect) {
-        let parent = opensInWindow ? mainWindow.nsWindow : activityPanel.window
-        let content = parent.convertToScreen(parent.contentLayoutRect)
-        let panelRight = opensInWindow ? content.midX + ShortcutPanel.width / 2 : content.maxX
-        let panelTop = opensInWindow ? content.maxY - 12 : content.maxY
-        let offset = ShortcutPanel.settingsButtonOffset
-        return (parent, NSRect(x: panelRight - offset.width, y: panelTop - offset.height, width: 26, height: 26))
-    }
-
     private func makeSettingsCard() -> SettingsCard {
         SettingsCard(opensInWindow: opensInWindow, loginStatus: SMAppService.mainApp.status,
                      showsConfirmations: showsConfirmations,
