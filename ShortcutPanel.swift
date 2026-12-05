@@ -102,26 +102,32 @@ struct ShortcutPanel: View {
         Color.primary.opacity(contrast == .increased ? 0.34 : 0.17)
     }
 
-    private var panelShape: RoundedRectangle { RoundedRectangle(cornerRadius: 19, style: .continuous) }
+    private var panelShape: RoundedRectangle { RoundedRectangle(cornerRadius: panelRadius, style: .continuous) }
 
     /// In the menu bar panel the window supplies a glass or blurred backdrop, so the content stays clear.
     private var translucentBacking: Bool { !reduceTransparency && !opensInWindow }
 
     private var isBusy: Bool { devices.contains(where: \.isConnecting) }
 
+    // Concentric geometry: rows sit `inset` inside the panel, so their radius is the panel's minus the inset.
+    private let inset: CGFloat = 8
+    private var rowRadius: CGFloat { panelRadius - inset }
+    private let panelRadius: CGFloat = 19
+    private let contentInset: CGFloat = 16
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
             deviceList
-                .padding(6)
+                .padding(inset)
             if let status, !status.isEmpty, status != "Audio Snap" {
-                Divider()
                 Text(status)
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
+                    .padding(.horizontal, contentInset)
+                    .padding(.top, 2)
+                    .padding(.bottom, 12)
                     .accessibilityAddTraits(.updatesFrequently)
             }
         }
@@ -145,10 +151,9 @@ struct ShortcutPanel: View {
             Spacer(minLength: 8)
             settingsMenu
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 6)
-        .padding(.vertical, 5)
-        .overlay(alignment: .bottom) { Divider() }
+        .padding(.leading, contentInset)
+        .padding(.trailing, contentInset)
+        .padding(.top, 10)
     }
 
     private var settingsMenu: some View {
@@ -191,7 +196,7 @@ struct ShortcutPanel: View {
     @ViewBuilder
     private var deviceRows: some View {
         if #available(macOS 26.0, *), !reduceTransparency {
-            GlassEffectContainer(spacing: 6) { rowStack }
+            GlassEffectContainer(spacing: 4) { rowStack }
         } else {
             rowStack
         }
@@ -223,14 +228,14 @@ struct ShortcutPanel: View {
     }
 
     private func note(_ message: String, loading: Bool = false) -> some View {
-        HStack(spacing: 7) {
+        HStack(spacing: 8) {
             if loading { ProgressView().controlSize(.small) }
             Text(message)
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, contentInset - inset)
         .padding(.vertical, 6)
     }
 
@@ -238,8 +243,8 @@ struct ShortcutPanel: View {
         Button(title, action: action)
             .buttonStyle(.link)
             .font(.system(size: 11, weight: .medium))
-            .padding(.horizontal, 8)
-            .padding(.vertical, 5)
+            .padding(.horizontal, contentInset - inset)
+            .padding(.vertical, 6)
     }
 
     private func deviceStatus(_ device: ShortcutPanelDevice) -> String {
@@ -250,67 +255,68 @@ struct ShortcutPanel: View {
         return device.detail.isEmpty ? "Ready" : device.detail
     }
 
-    /// One line per device. Clicking the row plays on it (connecting first for Bluetooth);
+    /// Like the system Sound menu: a filled circle marks the device that is playing.
+    private func iconWell(_ device: ShortcutPanelDevice) -> some View {
+        ZStack {
+            Circle().fill(device.isAudioOutput ? accent : Color.primary.opacity(0.08))
+            if device.isConnecting {
+                ProgressView().controlSize(.mini)
+            } else {
+                Image(systemName: deviceSymbol(device.name))
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(device.isAudioOutput ? Color.white : Color.secondary)
+            }
+        }
+        .frame(width: 28, height: 28)
+        .accessibilityHidden(true)
+    }
+
+    /// One 42 pt line per device. Clicking the row plays on it (connecting first for Bluetooth);
     /// the chip on the right records its shortcut.
     private func deviceRow(_ device: ShortcutPanelDevice) -> some View {
         let hovered = hoveredID == device.id
         let canAct = device.isAvailable && !device.isAudioOutput && !isBusy
-        return VStack(alignment: .leading, spacing: 3) {
+        let shape = RoundedRectangle(cornerRadius: rowRadius, style: .continuous)
+        return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                HStack(spacing: 9) {
-                    Image(systemName: deviceSymbol(device.name))
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(device.isAudioOutput ? accent : .secondary)
-                        .frame(width: 22)
-                        .accessibilityHidden(true)
+                HStack(spacing: 10) {
+                    iconWell(device)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(device.name)
-                            .font(.system(size: 13, weight: device.isAudioOutput ? .semibold : .regular))
+                            .font(.system(size: 13, weight: .medium))
                             .lineLimit(1)
                             .truncationMode(.middle)
                         Text(deviceStatus(device))
                             .font(.system(size: 11))
-                            .foregroundStyle(device.isAudioOutput ? accent : .secondary)
+                            .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
                     Spacer(minLength: 4)
                 }
+                .opacity(device.isAvailable ? 1 : 0.5)
                 .contentShape(Rectangle())
                 .onTapGesture { if canAct { connect(device.id) } }
                 .help(canAct ? (device.isBluetooth ? "Connect and play on \(device.name)" : "Play on \(device.name)") : device.name)
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(canAct ? .isButton : [])
+                .accessibilityAddTraits(device.isAudioOutput ? .isSelected : [])
                 .accessibilityAction(.default) { if canAct { connect(device.id) } }
 
                 shortcutChip(device, hovered: hovered)
-
-                Group {
-                    if device.isConnecting {
-                        ProgressView().controlSize(.small)
-                    } else if device.isAudioOutput {
-                        Image(systemName: "checkmark")
-                            .font(.system(size: 11, weight: .bold))
-                            .foregroundStyle(accent)
-                            .accessibilityHidden(true)
-                    }
-                }
-                .frame(width: 16)
             }
             if let warning = device.warning, !warning.isEmpty {
                 Text(warning)
                     .font(.system(size: 11))
                     .foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, 31)
+                    .padding(.leading, 38)
             }
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 6)
-        .background(
-            RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(device.isRecording ? accent.opacity(0.12) : (hovered && canAct ? Color.primary.opacity(0.06) : .clear))
-        )
-        .modifier(PlayingRowGlass(active: device.isAudioOutput, accent: accent))
+        .padding(.horizontal, contentInset - inset)
+        .padding(.vertical, 7)
+        .frame(minHeight: 42)
+        .background(shape.fill(device.isRecording ? accent.opacity(0.12) : (hovered && canAct ? Color.primary.opacity(0.06) : .clear)))
+        .modifier(PlayingRowGlass(active: device.isAudioOutput, accent: accent, radius: rowRadius))
         .onHover { inside in
             if inside { hoveredID = device.id } else if hoveredID == device.id { hoveredID = nil }
         }
@@ -322,8 +328,10 @@ struct ShortcutPanel: View {
             if hovered, device.shortcut != nil, !device.isRecording {
                 Button { remove(device.id) } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 11))
+                        .font(.system(size: 12))
                         .foregroundStyle(.tertiary)
+                        .frame(width: 18, height: 22)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Remove shortcut for \(device.name)")
@@ -334,12 +342,15 @@ struct ShortcutPanel: View {
             } label: {
                 Text(chipTitle(device))
                     .font(.system(size: 11, weight: plain ? .medium : .semibold, design: plain ? .default : .rounded))
+                    .tracking(plain ? 0 : 1)
                     .foregroundStyle(device.isRecording ? accent : (device.keycaps.isEmpty ? Color.secondary : Color.primary))
-                    .padding(.horizontal, 8)
-                    .frame(height: 22)
+                    .padding(.horizontal, 9)
+                    .frame(minWidth: 32, minHeight: 22)
+                    // An unset chip stays quiet text until its row is hovered.
                     .modifier(GlassBackground(shape: Capsule(), tint: device.isRecording ? accent.opacity(0.3) : nil,
                                               interactive: true, fallbackFill: Color.primary.opacity(plain ? 0 : 0.06),
-                                              fallbackStroke: device.isRecording ? accent : lineColor))
+                                              fallbackStroke: device.isRecording ? accent : lineColor,
+                                              enabled: !device.keycaps.isEmpty || device.isRecording || hovered))
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -371,12 +382,15 @@ private struct GlassBackground<S: InsettableShape>: ViewModifier {
     var interactive = false
     var fallbackFill: Color
     var fallbackStroke: Color? = nil
+    var enabled = true
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if #available(macOS 26.0, *), !reduceTransparency {
+        if !enabled {
+            content
+        } else if #available(macOS 26.0, *), !reduceTransparency {
             content.glassEffect(glass, in: shape)
         } else {
             content
@@ -399,16 +413,17 @@ private struct GlassBackground<S: InsettableShape>: ViewModifier {
 private struct PlayingRowGlass: ViewModifier {
     let active: Bool
     let accent: Color
+    let radius: CGFloat
 
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 11, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         if !active {
             content
         } else if #available(macOS 26.0, *), !reduceTransparency {
-            content.glassEffect(.regular.tint(accent.opacity(0.22)), in: shape)
+            content.glassEffect(.regular.tint(accent.opacity(0.14)), in: shape)
         } else {
             content.background(shape.fill(accent.opacity(0.10)))
         }

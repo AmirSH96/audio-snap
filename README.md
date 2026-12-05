@@ -17,7 +17,7 @@ Switch speakers, headphones, and Bluetooth devices with one keystroke, right fro
 
 <br>
 
-<img src="docs/screenshot.png" width="364" alt="The Audio Snap panel: one row per audio device, AirPods playing with a checkmark, and shortcut chips on the right">
+<img src="docs/screenshot.png" width="364" alt="The Audio Snap panel: one row per audio device, AirPods highlighted as playing, and shortcut chips on the right">
 
 </div>
 
@@ -110,7 +110,7 @@ open "/Applications/Audio Snap.app"
 
 ## Usage
 
-Click the **headphones icon** in the menu bar to open the panel. Each device gets one row, and the one playing now has a checkmark.
+Click the **headphones icon** in the menu bar to open the panel. Each device gets one row, and the one playing now is highlighted.
 
 1. Find the device in the list. For Bluetooth, pair the device in System Settings first, then click **Explore Bluetooth Devices**.
 2. Click **Add Shortcut** on its row, or its current shortcut to change it.
