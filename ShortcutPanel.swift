@@ -88,6 +88,7 @@ struct ShortcutPanel: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hoveredID: String? = nil
 
     private let panelWidth: CGFloat = 340
@@ -124,18 +125,9 @@ struct ShortcutPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            Group {
-                if showsSettings { settingsList } else { deviceList }
-            }
-            .padding(inset)
-            if showsSettings, let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
-                Text("Audio Snap \(version)")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.tertiary)
-                    .padding(.horizontal, contentInset)
-                    .padding(.bottom, 12)
-            }
-            if !showsSettings, let status, !status.isEmpty, status != "Audio Snap" {
+            deviceList
+                .padding(inset)
+            if let status, !status.isEmpty, status != "Audio Snap" {
                 Text(status)
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
@@ -147,6 +139,24 @@ struct ShortcutPanel: View {
             }
         }
         .frame(width: panelWidth)
+        // While the settings card is open the panel grows just enough to hold it.
+        .frame(minHeight: showsSettings ? headerHeight + 6 + settingsCardHeight + inset : nil, alignment: .top)
+        .overlay(alignment: .topTrailing) {
+            if showsSettings {
+                ZStack(alignment: .topTrailing) {
+                    // A click anywhere outside the card closes it.
+                    Color.black.opacity(colorScheme == .dark ? 0.12 : 0.04)
+                        .contentShape(Rectangle())
+                        .onTapGesture(perform: toggleSettings)
+                        .accessibilityHidden(true)
+                    settingsCard
+                        .padding(.top, headerHeight + 6)
+                        .padding(.trailing, inset)
+                        .transition(.scale(scale: 0.94, anchor: .topTrailing).combined(with: .opacity))
+                }
+            }
+        }
+        .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: showsSettings)
         .background { if !translucentBacking { panelShape.fill(panelBacking) } }
         .overlay {
             if !translucentBacking {
@@ -160,29 +170,27 @@ struct ShortcutPanel: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            if showsSettings {
-                circleButton("chevron.left", size: 12, label: "Back to devices", action: toggleSettings)
-            }
-            Text(showsSettings ? "Settings" : "Audio Snap")
+            Text("Audio Snap")
                 .font(.system(size: 13, weight: .semibold))
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
-            if !showsSettings {
-                circleButton("ellipsis", size: 13, label: "Audio Snap settings", action: toggleSettings)
-            }
+            circleButton("ellipsis", size: 13, label: showsSettings ? "Close settings" : "Audio Snap settings",
+                         highlighted: showsSettings, action: toggleSettings)
         }
         .frame(minHeight: 26)
         .padding(.horizontal, contentInset)
         .padding(.top, 10)
     }
 
-    private func circleButton(_ symbol: String, size: CGFloat, label: String, action: @escaping () -> Void) -> some View {
+    private func circleButton(_ symbol: String, size: CGFloat, label: String, highlighted: Bool = false,
+                              action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: size, weight: .semibold))
                 .foregroundStyle(accent)
                 .frame(width: 26, height: 26)
-                .modifier(GlassBackground(shape: Circle(), interactive: true, fallbackFill: Color.primary.opacity(0.06)))
+                .modifier(GlassBackground(shape: Circle(), tint: highlighted ? accent.opacity(0.25) : nil, interactive: true,
+                                          fallbackFill: Color.primary.opacity(highlighted ? 0.14 : 0.06)))
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
@@ -190,64 +198,65 @@ struct ShortcutPanel: View {
         .help(label)
     }
 
-    // MARK: Settings page, built from the same 42 pt rows as the device list.
+    // MARK: Settings card, opened from the ••• button like a menu.
 
-    private var settingsList: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            settingRow("window", symbol: "macwindow", title: "Show as Window",
-                       detail: "Instead of the menu bar",
-                       isOn: opensInWindow, action: togglePresentation)
-            if loginStatus == .requiresApproval {
-                settingRow("login", symbol: "power", title: "Open at Login",
-                           detail: "Approve Audio Snap in Login Items", buttonTitle: "Approve", action: toggleLogin)
-            } else {
-                settingRow("login", symbol: "power", title: "Open at Login",
-                           detail: "Start Audio Snap when you log in",
-                           isOn: loginStatus == .enabled, action: toggleLogin)
-            }
-            settingRow("confirmations", symbol: "checkmark.bubble", title: "Show Confirmations",
-                       detail: "A badge after each shortcut",
-                       isOn: showsConfirmations, action: toggleConfirmations)
-            if devices.contains(where: { $0.warning != nil }) {
-                settingRow("retry", symbol: "arrow.clockwise", title: "Retry Shortcuts",
-                           detail: "Register shortcuts that failed", action: retry)
-            }
-            settingRow("quit", symbol: "xmark", title: "Quit Audio Snap", detail: nil, destructive: true, action: quit)
-        }
+    private let headerHeight: CGFloat = 36
+    private let cardRowHeight: CGFloat = 28
+    private let cardPadding: CGFloat = 6
+    private let cardRadius: CGFloat = 14
+
+    private var hasShortcutProblem: Bool { devices.contains { $0.warning != nil } }
+
+    /// Fixed-height rows make the card's height known, so the panel can make room for it.
+    private var settingsCardHeight: CGFloat {
+        let rows = 4 + (hasShortcutProblem ? 1 : 0)
+        return cardPadding * 2 + CGFloat(rows) * cardRowHeight + 9
     }
 
-    /// A settings row: a switch when `isOn` is given, a small button when `buttonTitle` is given,
-    /// otherwise the whole row is the action. Clicking anywhere on the row does the same as its control.
-    private func settingRow(_ id: String, symbol: String, title: String, detail: String?,
-                            isOn: Bool? = nil, buttonTitle: String? = nil, destructive: Bool = false,
-                            action: @escaping () -> Void) -> some View {
-        let rowID = "settings." + id
+    private var settingsCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            cardRow("window", symbol: "macwindow", title: "Show as Window", isOn: opensInWindow, action: togglePresentation)
+            if loginStatus == .requiresApproval {
+                cardRow("login", symbol: "power", title: "Approve Open at Login…", action: toggleLogin)
+            } else {
+                cardRow("login", symbol: "power", title: "Open at Login", isOn: loginStatus == .enabled, action: toggleLogin)
+            }
+            cardRow("confirmations", symbol: "checkmark.bubble", title: "Show Confirmations",
+                    isOn: showsConfirmations, action: toggleConfirmations)
+            if hasShortcutProblem {
+                cardRow("retry", symbol: "arrow.clockwise", title: "Retry Shortcuts", action: retry)
+            }
+            Divider()
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+            cardRow("quit", symbol: "xmark", title: "Quit Audio Snap", destructive: true, action: quit)
+        }
+        .padding(cardPadding)
+        .frame(width: 244)
+        .modifier(GlassBackground(shape: RoundedRectangle(cornerRadius: cardRadius, style: .continuous),
+                                  fallbackFill: panelBacking, fallbackStroke: lineColor))
+        .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
+    }
+
+    /// A 28 pt menu-style row. A switch when `isOn` is given; otherwise the row is the action.
+    /// Only the label area takes row clicks, so a click on the switch is never handled twice.
+    private func cardRow(_ id: String, symbol: String, title: String, isOn: Bool? = nil, destructive: Bool = false,
+                         action: @escaping () -> Void) -> some View {
+        let rowID = "card." + id
         let hovered = hoveredID == rowID
-        let tint: Color = destructive ? .red : .secondary
         return HStack(spacing: 8) {
-            HStack(spacing: 10) {
-                ZStack {
-                    Circle().fill(destructive ? Color.red.opacity(0.12) : Color.primary.opacity(0.08))
-                    Image(systemName: symbol)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(tint)
-                }
-                .frame(width: 28, height: 28)
-                .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(destructive ? Color.red : Color.primary)
-                    if let detail {
-                        Text(detail)
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
+            HStack(spacing: 8) {
+                Image(systemName: symbol)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(destructive ? Color.red : Color.secondary)
+                    .frame(width: 16)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.system(size: 13))
+                    .foregroundStyle(destructive ? Color.red : Color.primary)
+                    .lineLimit(1)
                 Spacer(minLength: 8)
             }
-            // Only the label area takes row clicks, so a click on the switch or button is never handled twice.
             .contentShape(Rectangle())
             .onTapGesture(perform: action)
             .accessibilityElement(children: .combine)
@@ -259,25 +268,12 @@ struct ShortcutPanel: View {
                     .toggleStyle(.switch)
                     .controlSize(.mini)
                     .labelsHidden()
-            } else if let buttonTitle {
-                Button(action: action) {
-                    Text(buttonTitle)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(accent)
-                        .padding(.horizontal, 9)
-                        .frame(minHeight: 22)
-                        .modifier(GlassBackground(shape: Capsule(), interactive: true,
-                                                  fallbackFill: Color.primary.opacity(0.06), fallbackStroke: lineColor))
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, contentInset - inset)
-        .padding(.vertical, 7)
-        .frame(minHeight: 42)
-        .background(RoundedRectangle(cornerRadius: rowRadius, style: .continuous)
-            .fill(hovered ? Color.primary.opacity(0.06) : .clear))
+        .padding(.horizontal, 8)
+        .frame(height: cardRowHeight)
+        .background(RoundedRectangle(cornerRadius: cardRadius - cardPadding, style: .continuous)
+            .fill(hovered ? Color.primary.opacity(0.08) : .clear))
         .onHover { inside in
             if inside { hoveredID = rowID } else if hoveredID == rowID { hoveredID = nil }
         }
