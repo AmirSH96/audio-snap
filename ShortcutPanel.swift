@@ -26,6 +26,7 @@ struct ShortcutPanel: View {
     let loginStatus: SMAppService.Status
     let opensInWindow: Bool
     let showsConfirmations: Bool
+    let showsSettings: Bool
     let connect: (String) -> Void
     let enableBluetooth: () -> Void
     let startRecording: (String) -> Void
@@ -35,6 +36,7 @@ struct ShortcutPanel: View {
     let toggleLogin: () -> Void
     let togglePresentation: () -> Void
     let toggleConfirmations: () -> Void
+    let toggleSettings: () -> Void
     let quit: () -> Void
 
     init(
@@ -47,6 +49,7 @@ struct ShortcutPanel: View {
         loginStatus: SMAppService.Status,
         opensInWindow: Bool,
         showsConfirmations: Bool,
+        showsSettings: Bool,
         connect: @escaping (String) -> Void,
         enableBluetooth: @escaping () -> Void,
         startRecording: @escaping (String) -> Void,
@@ -56,6 +59,7 @@ struct ShortcutPanel: View {
         toggleLogin: @escaping () -> Void,
         togglePresentation: @escaping () -> Void,
         toggleConfirmations: @escaping () -> Void,
+        toggleSettings: @escaping () -> Void,
         quit: @escaping () -> Void
     ) {
         self.devices = devices
@@ -67,6 +71,7 @@ struct ShortcutPanel: View {
         self.loginStatus = loginStatus
         self.opensInWindow = opensInWindow
         self.showsConfirmations = showsConfirmations
+        self.showsSettings = showsSettings
         self.connect = connect
         self.enableBluetooth = enableBluetooth
         self.startRecording = startRecording
@@ -76,6 +81,7 @@ struct ShortcutPanel: View {
         self.toggleLogin = toggleLogin
         self.togglePresentation = togglePresentation
         self.toggleConfirmations = toggleConfirmations
+        self.toggleSettings = toggleSettings
         self.quit = quit
     }
 
@@ -118,9 +124,18 @@ struct ShortcutPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-            deviceList
-                .padding(inset)
-            if let status, !status.isEmpty, status != "Audio Snap" {
+            Group {
+                if showsSettings { settingsList } else { deviceList }
+            }
+            .padding(inset)
+            if showsSettings, let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String {
+                Text("Audio Snap \(version)")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.tertiary)
+                    .padding(.horizontal, contentInset)
+                    .padding(.bottom, 12)
+            }
+            if !showsSettings, let status, !status.isEmpty, status != "Audio Snap" {
                 Text(status)
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
@@ -145,43 +160,127 @@ struct ShortcutPanel: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            Text("Audio Snap")
+            if showsSettings {
+                circleButton("chevron.left", size: 12, label: "Back to devices", action: toggleSettings)
+            }
+            Text(showsSettings ? "Settings" : "Audio Snap")
                 .font(.system(size: 13, weight: .semibold))
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
-            settingsMenu
+            if !showsSettings {
+                circleButton("ellipsis", size: 13, label: "Audio Snap settings", action: toggleSettings)
+            }
         }
-        .padding(.leading, contentInset)
-        .padding(.trailing, contentInset)
+        .frame(minHeight: 26)
+        .padding(.horizontal, contentInset)
         .padding(.top, 10)
     }
 
-    private var settingsMenu: some View {
-        Menu {
-            Button(opensInWindow ? "Show in Menu Bar" : "Show in Window", action: togglePresentation)
-            // Toggles render as native menu items with a checkmark; a Label's image does not show in a menu.
-            if loginStatus == .requiresApproval {
-                Button("Approve Open at Login…", action: toggleLogin)
-            } else {
-                Toggle("Open at Login", isOn: Binding(get: { loginStatus == .enabled }, set: { _ in toggleLogin() }))
-            }
-            Toggle("Show Confirmations", isOn: Binding(get: { showsConfirmations }, set: { _ in toggleConfirmations() }))
-            if devices.contains(where: { $0.warning != nil }) {
-                Button("Retry Shortcuts", action: retry)
-            }
-            Divider()
-            Button("Quit Audio Snap", action: quit)
-        } label: {
-            Image(systemName: "ellipsis")
-                .font(.system(size: 13, weight: .semibold))
+    private func circleButton(_ symbol: String, size: CGFloat, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: size, weight: .semibold))
+                .foregroundStyle(accent)
                 .frame(width: 26, height: 26)
-                .modifier(GlassBackground(shape: Circle(), interactive: true, fallbackFill: .clear))
+                .modifier(GlassBackground(shape: Circle(), interactive: true, fallbackFill: Color.primary.opacity(0.06)))
+                .contentShape(Circle())
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .accessibilityLabel("Audio Snap settings")
-        .help("Settings")
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .help(label)
+    }
+
+    // MARK: Settings page, built from the same 42 pt rows as the device list.
+
+    private var settingsList: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            settingRow("window", symbol: "macwindow", title: "Show as Window",
+                       detail: "Instead of the menu bar",
+                       isOn: opensInWindow, action: togglePresentation)
+            if loginStatus == .requiresApproval {
+                settingRow("login", symbol: "power", title: "Open at Login",
+                           detail: "Approve Audio Snap in Login Items", buttonTitle: "Approve", action: toggleLogin)
+            } else {
+                settingRow("login", symbol: "power", title: "Open at Login",
+                           detail: "Start Audio Snap when you log in",
+                           isOn: loginStatus == .enabled, action: toggleLogin)
+            }
+            settingRow("confirmations", symbol: "checkmark.bubble", title: "Show Confirmations",
+                       detail: "A badge after each shortcut",
+                       isOn: showsConfirmations, action: toggleConfirmations)
+            if devices.contains(where: { $0.warning != nil }) {
+                settingRow("retry", symbol: "arrow.clockwise", title: "Retry Shortcuts",
+                           detail: "Register shortcuts that failed", action: retry)
+            }
+            settingRow("quit", symbol: "xmark", title: "Quit Audio Snap", detail: nil, destructive: true, action: quit)
+        }
+    }
+
+    /// A settings row: a switch when `isOn` is given, a small button when `buttonTitle` is given,
+    /// otherwise the whole row is the action. Clicking anywhere on the row does the same as its control.
+    private func settingRow(_ id: String, symbol: String, title: String, detail: String?,
+                            isOn: Bool? = nil, buttonTitle: String? = nil, destructive: Bool = false,
+                            action: @escaping () -> Void) -> some View {
+        let rowID = "settings." + id
+        let hovered = hoveredID == rowID
+        let tint: Color = destructive ? .red : .secondary
+        return HStack(spacing: 8) {
+            HStack(spacing: 10) {
+                ZStack {
+                    Circle().fill(destructive ? Color.red.opacity(0.12) : Color.primary.opacity(0.08))
+                    Image(systemName: symbol)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(tint)
+                }
+                .frame(width: 28, height: 28)
+                .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(destructive ? Color.red : Color.primary)
+                    if let detail {
+                        Text(detail)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 8)
+            }
+            // Only the label area takes row clicks, so a click on the switch or button is never handled twice.
+            .contentShape(Rectangle())
+            .onTapGesture(perform: action)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityValue(isOn.map { $0 ? "On" : "Off" } ?? "")
+            .accessibilityAction(.default, action)
+            if let isOn {
+                Toggle(title, isOn: Binding(get: { isOn }, set: { _ in action() }))
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+                    .labelsHidden()
+            } else if let buttonTitle {
+                Button(action: action) {
+                    Text(buttonTitle)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(accent)
+                        .padding(.horizontal, 9)
+                        .frame(minHeight: 22)
+                        .modifier(GlassBackground(shape: Capsule(), interactive: true,
+                                                  fallbackFill: Color.primary.opacity(0.06), fallbackStroke: lineColor))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, contentInset - inset)
+        .padding(.vertical, 7)
+        .frame(minHeight: 42)
+        .background(RoundedRectangle(cornerRadius: rowRadius, style: .continuous)
+            .fill(hovered ? Color.primary.opacity(0.06) : .clear))
+        .onHover { inside in
+            if inside { hoveredID = rowID } else if hoveredID == rowID { hoveredID = nil }
+        }
     }
 
     private var deviceList: some View {
@@ -193,12 +292,15 @@ struct ShortcutPanel: View {
         .frame(maxHeight: 320)
     }
 
+    // The glass container must sit inside ViewThatFits; outside it, SwiftUI drops the glass elements.
+    private var deviceRows: some View { glassContainer { rowStack } }
+
     @ViewBuilder
-    private var deviceRows: some View {
+    private func glassContainer<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         if #available(macOS 26.0, *), !reduceTransparency {
-            GlassEffectContainer(spacing: 4) { rowStack }
+            GlassEffectContainer(spacing: 4, content: content)
         } else {
-            rowStack
+            content()
         }
     }
 

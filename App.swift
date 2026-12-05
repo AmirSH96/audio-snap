@@ -29,6 +29,7 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
     private var outputObservation: AudioOutputs.Observation?
     private var recordingID: String?
     private var outputNames: [String: String] = [:]
+    private var settingsOpen = false
     private var recordingMonitor: Any?
     private var bindings: [DeviceBinding] = []
     private var bindingsReadable = true
@@ -67,8 +68,8 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
         }
         bluetoothEnabled = defaults.bool(forKey: bluetoothEnabledKey) && CBManager.authorization != .notDetermined
         retryShortcuts()
-        activityPanel.onClose = { [weak self] in self?.stopRecording() }
-        mainWindow.onHide = { [weak self] in self?.stopRecording() }
+        activityPanel.onClose = { [weak self] in self?.panelDidClose() }
+        mainWindow.onHide = { [weak self] in self?.panelDidClose() }
         connectionFeedback.showsConfirmations = showsConfirmations
         outputObservation = AudioOutputs.observeChanges { [weak self] in
             self?.refreshOutputs()
@@ -132,6 +133,20 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
         menu.addItem(windowItem)
         NSApp.mainMenu = menu
         NSApp.windowsMenu = windowMenu
+    }
+
+    private func toggleSettings() {
+        stopRecording()
+        settingsOpen.toggle()
+        refreshPanel()
+    }
+
+    /// The panel always reopens on the device list, with nothing left recording.
+    private func panelDidClose() {
+        stopRecording()
+        guard settingsOpen else { return }
+        settingsOpen = false
+        refreshPanel()
     }
 
     private func toggleConfirmations() {
@@ -311,6 +326,7 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
                                   status: message, loginStatus: SMAppService.mainApp.status,
                                   opensInWindow: opensInWindow,
                                   showsConfirmations: showsConfirmations,
+                                  showsSettings: settingsOpen,
                                   connect: { [weak self] id in self?.performAction(for: id) },
                                   enableBluetooth: { [weak self] in self?.enableBluetooth() },
                                   startRecording: { [weak self] id in self?.startRecording(id: id) },
@@ -320,6 +336,7 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
                                   toggleLogin: { [weak self] in self?.toggleLogin() },
                                   togglePresentation: { [weak self] in self?.togglePresentation() },
                                   toggleConfirmations: { [weak self] in self?.toggleConfirmations() },
+                                  toggleSettings: { [weak self] in self?.toggleSettings() },
                                   quit: { NSApp.terminate(nil) })
         if opensInWindow { mainWindow.update(panel) } else { activityPanel.update(panel) }
     }

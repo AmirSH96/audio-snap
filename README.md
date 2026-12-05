@@ -127,7 +127,7 @@ Click a row, or press its shortcut, to play on that device:
 
 A connected Bluetooth device appears once, under the name macOS shows for it.
 
-A small on-screen badge confirms each action: connected, switched, already active, or unavailable. To hide the success badges, turn off **Show Confirmations** in the **•••** menu. Problems such as an unavailable device still show, so a shortcut never fails silently. The menu also holds **Show in Window**, **Open at Login**, **Retry Shortcuts**, and **Quit**.
+A small on-screen badge confirms each action: connected, switched, already active, or unavailable. To hide the success badges, click **•••** to open Settings and turn off **Show Confirmations**. Problems such as an unavailable device still show, so a shortcut never fails silently. Settings also holds **Show as Window**, **Open at Login**, **Retry Shortcuts** when a shortcut failed, and **Quit Audio Snap**.
 
 ## How it works
 
@@ -169,7 +169,7 @@ Call apps can keep their own audio choice, separate from System Settings. In Fac
 <summary><b>A shortcut doesn't work</b></summary>
 <br>
 
-Another app may already own that combination. Record a different one, or choose **Retry Shortcuts** from the **•••** menu after closing the other app.
+Another app may already own that combination. Record a different one, or click **Retry Shortcuts** in Settings (**•••**) after closing the other app.
 
 </details>
 
