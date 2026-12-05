@@ -6,7 +6,7 @@
 
 Send your Mac's sound to AirPods, headphones, or speakers with one keyboard shortcut.
 
-[![Release](https://img.shields.io/github/v/release/AmirSH96/audio-snap?style=flat-square&label=release&labelColor=1d1d1f&color=3b3ba3)](https://github.com/AmirSH96/audio-snap/releases/latest)
+[![Release](https://img.shields.io/github/v/release/macutility/audio-snap?style=flat-square&label=release&labelColor=1d1d1f&color=3b3ba3)](https://github.com/macutility/audio-snap/releases/latest)
 [![macOS 13+](https://img.shields.io/badge/macOS-13%2B-3b3ba3?style=flat-square&labelColor=1d1d1f)](#install)
 [![Apple silicon and Intel](https://img.shields.io/badge/Apple%20silicon%20%2B%20Intel-universal-3b3ba3?style=flat-square&labelColor=1d1d1f)](#install)
 [![MIT License](https://img.shields.io/badge/license-MIT-3b3ba3?style=flat-square&labelColor=1d1d1f)](LICENSE)
@@ -28,23 +28,23 @@ Send your Mac's sound to AirPods, headphones, or speakers with one keyboard shor
 
 ## Install
 
-Audio Snap needs macOS 13 Ventura or later. On macOS 26 and later it uses the Liquid Glass look. Paste this into Terminal. It downloads the latest release into `/Applications` and opens the app. Run it again to update.
+Audio Snap needs macOS 13 Ventura or later. On macOS 26 and later it uses the Liquid Glass look. Paste this into Terminal. It downloads the release into `/Applications`, checks its checksum and signature, and opens the app. Run the latest release's command to update.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/AmirSH96/audio-snap/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/macutility/audio-snap/v1.12.1/install.sh | bash
 ```
 
 To install without opening the app:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/AmirSH96/audio-snap/main/install.sh | bash -s -- --no-open
+curl -fsSL https://raw.githubusercontent.com/macutility/audio-snap/v1.12.1/install.sh | bash -s -- --no-open
 ```
 
 <details>
 <summary><b>Download the app instead</b></summary>
 <br>
 
-1. Download `Audio-Snap.zip` from the [latest release](https://github.com/AmirSH96/audio-snap/releases/latest).
+1. Download `Audio-Snap.zip` from the [latest release](https://github.com/macutility/audio-snap/releases/latest).
 2. Unzip it and drag **Audio Snap** into **Applications**.
 3. Open the app. Apple has not notarized it, because it is signed with the developer's own certificate rather than through Apple's notarization service. macOS therefore blocks the first open from a browser download:
    - **macOS 15 or later:** open **System Settings › Privacy & Security** and click **Open Anyway** for Audio Snap.
@@ -61,7 +61,7 @@ The one-line installer avoids this step, because `curl` downloads are not quaran
 Build with Xcode 26 or later, with its first-launch setup complete.
 
 ```sh
-git clone https://github.com/AmirSH96/audio-snap.git
+git clone https://github.com/macutility/audio-snap.git
 cd audio-snap
 bash build.sh
 ```

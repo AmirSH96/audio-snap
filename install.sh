@@ -1,96 +1,111 @@
 #!/bin/bash
-# Installs or updates Audio Snap (macOS 13+).
-# Usage: curl -fsSL https://raw.githubusercontent.com/AmirSH96/audio-snap/main/install.sh | bash
-# Options: --no-open   skip launching the app after install
-set -euo pipefail
+# Installs or updates Audio Snap (macOS 13 or later).
+# Usage: curl -fsSL https://raw.githubusercontent.com/macutility/audio-snap/v1.12.1/install.sh | bash
+# Options: --no-open   install without launching the app
+#
+# Everything runs inside main(), called on the last line, so a download that
+# is cut off midway runs nothing at all.
 
-URL="${AUDIO_SNAP_URL:-https://github.com/AmirSH96/audio-snap/releases/latest/download/Audio-Snap.zip}"
-DEST="${AUDIO_SNAP_DEST:-/Applications}"
-APP_NAME="Audio Snap.app"
-BUNDLE_ID="app.local.bluetoothshortcuts"
-OPEN_APP=1
+main() {
+    set -euo pipefail
 
-for arg in "$@"; do
-    case "$arg" in
-        --no-open) OPEN_APP=0 ;;
-        *) echo "Unknown option: $arg" >&2; exit 1 ;;
-    esac
-done
+    # Each release pins its own download and that file's SHA-256, so a
+    # replaced or tampered release asset is refused before anything runs.
+    local version="1.12.1"
+    local sha256="ac3b950bac6acb2e1657bbdd51090f7071f17629dfce96698c69d51de8f09453"
+    local url="https://github.com/macutility/audio-snap/releases/download/v${version}/Audio-Snap.zip"
+    # The app must also be signed by Audio Snap's own certificate, not just
+    # carry an intact signature.
+    local requirement='identifier "app.local.bluetoothshortcuts" and certificate leaf = H"0c631be975e741f2f6723b7f8185b1e2fada0ab6"'
+    local dest="/Applications"
+    local app_name="Audio Snap.app"
+    local bundle_id="app.local.bluetoothshortcuts"
+    local open_app=1
 
-# 1. Platform check: macOS 13 or later.
-if [ "$(uname -s)" != "Darwin" ]; then
-    echo "Sorry, Audio Snap only runs on macOS." >&2
-    exit 1
-fi
-MACOS_MAJOR="$(sw_vers -productVersion | cut -d. -f1)"
-if [ "$MACOS_MAJOR" -lt 13 ]; then
-    echo "Sorry, Audio Snap needs macOS 13 or later. You have macOS $(sw_vers -productVersion)." >&2
-    exit 1
-fi
-
-# 2. Download into a private temp dir, removed on exit.
-TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
-
-echo "Downloading Audio Snap..."
-if ! curl -fL --progress-bar "$URL" -o "$TMP/Audio-Snap.zip"; then
-    echo "The download failed. Check your connection and try again. URL: $URL" >&2
-    exit 1
-fi
-
-# 3. Extract and verify the app bundle signature.
-ditto -x -k "$TMP/Audio-Snap.zip" "$TMP/extract"
-NEW_APP="$TMP/extract/$APP_NAME"
-if [ ! -d "$NEW_APP" ]; then
-    echo "The download does not contain \"$APP_NAME\". Nothing was installed." >&2
-    exit 1
-fi
-if ! codesign --verify --strict "$NEW_APP" 2>/dev/null; then
-    echo "The app's code signature failed verification, so nothing was installed." >&2
-    exit 1
-fi
-
-TARGET="$DEST/$APP_NAME"
-EXE="$TARGET/Contents/MacOS/AudioSnap"
-IS_UPDATE=0
-[ -d "$TARGET" ] && IS_UPDATE=1
-
-# 4. If the installed copy is running, quit it so the files can be replaced.
-if [ "$IS_UPDATE" -eq 1 ] && pgrep -f "$EXE" >/dev/null 2>&1; then
-    echo "Quitting the running Audio Snap..."
-    osascript -e "tell application id \"$BUNDLE_ID\" to quit" >/dev/null 2>&1 || true
-    for _ in 1 2 3 4 5 6 7 8 9 10; do
-        pgrep -f "$EXE" >/dev/null 2>&1 || break
-        sleep 0.5
+    local arg
+    for arg in "$@"; do
+        case "$arg" in
+            --no-open) open_app=0 ;;
+            *) echo "Unknown option: $arg" >&2; exit 1 ;;
+        esac
     done
-fi
 
-# 5. Install. Use sudo only when the destination is not writable.
-echo "Installing to $TARGET..."
-if [ -w "$DEST" ]; then
-    rm -rf "$TARGET"
-    ditto "$NEW_APP" "$TARGET"
-else
-    echo "Administrator rights are needed to write to $DEST."
-    sudo rm -rf "$TARGET"
-    sudo ditto "$NEW_APP" "$TARGET"
-fi
+    if [ "$(uname -s)" != "Darwin" ]; then
+        echo "Sorry, Audio Snap only runs on macOS." >&2
+        exit 1
+    fi
+    local macos_major
+    macos_major="$(sw_vers -productVersion | cut -d. -f1)"
+    if [ "$macos_major" -lt 13 ]; then
+        echo "Sorry, Audio Snap needs macOS 13 or later. You have macOS $(sw_vers -productVersion)." >&2
+        exit 1
+    fi
 
-# 6. Clear the quarantine flag (no-op for curl downloads, harmless otherwise).
-xattr -dr com.apple.quarantine "$TARGET" 2>/dev/null || true
+    local tmp
+    tmp="$(mktemp -d)"
+    trap 'rm -rf "$tmp"' EXIT
 
-VERSION="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$TARGET/Contents/Info.plist" 2>/dev/null || echo "unknown")"
+    echo "Downloading Audio Snap $version..."
+    if ! curl -fL --progress-bar "$url" -o "$tmp/Audio-Snap.zip"; then
+        echo "The download failed. Check your connection and try again. URL: $url" >&2
+        exit 1
+    fi
 
-# 7. Launch unless asked not to.
-if [ "$OPEN_APP" -eq 1 ]; then
-    open "$TARGET"
-fi
+    local actual
+    actual="$(shasum -a 256 "$tmp/Audio-Snap.zip" | cut -d' ' -f1)"
+    if [ "$actual" != "$sha256" ]; then
+        echo "The download doesn't match the published checksum, so nothing was installed." >&2
+        echo "Expected $sha256, got $actual." >&2
+        exit 1
+    fi
 
-# 8. Final message.
-if [ "$IS_UPDATE" -eq 1 ]; then
-    echo "Audio Snap is updated to $VERSION."
-    if [ "$OPEN_APP" -eq 0 ]; then echo "Open it from $TARGET or Spotlight."; fi
-else
-    echo "Audio Snap is installed. Its panel is open under the headphones icon in your menu bar: click Add Shortcut next to a device and press a key combination."
-    if [ "$OPEN_APP" -eq 0 ]; then echo "To open it, run: open \"$TARGET\" (or find Audio Snap in Spotlight)."; fi
-fi
+    ditto -x -k "$tmp/Audio-Snap.zip" "$tmp/extract"
+    local new_app="$tmp/extract/$app_name"
+    if [ ! -d "$new_app" ]; then
+        echo "The download does not contain \"$app_name\". Nothing was installed." >&2
+        exit 1
+    fi
+    if ! codesign --verify --strict -R="$requirement" "$new_app" 2>/dev/null; then
+        echo "The app isn't signed by Audio Snap's certificate, so nothing was installed." >&2
+        exit 1
+    fi
+
+    local target="$dest/$app_name"
+    local is_update=0
+    [ -d "$target" ] && is_update=1
+
+    # Quit the installed copy if it's running, so its files can be replaced.
+    if [ "$is_update" -eq 1 ] && pgrep -fx "$target/Contents/MacOS/AudioSnap" >/dev/null 2>&1; then
+        echo "Quitting the running Audio Snap..."
+        osascript -e "tell application id \"$bundle_id\" to quit" >/dev/null 2>&1 || true
+        local _
+        for _ in 1 2 3 4 5 6 7 8 9 10; do
+            pgrep -fx "$target/Contents/MacOS/AudioSnap" >/dev/null 2>&1 || break
+            sleep 0.5
+        done
+    fi
+
+    echo "Installing to $target..."
+    if [ -w "$dest" ]; then
+        rm -rf "$target"
+        ditto "$new_app" "$target"
+    else
+        echo "Administrator rights are needed to write to $dest."
+        sudo rm -rf "$target"
+        sudo ditto "$new_app" "$target"
+    fi
+
+    if [ "$open_app" -eq 1 ]; then
+        open "$target"
+    fi
+
+    if [ "$is_update" -eq 1 ]; then
+        echo "Audio Snap is updated to $version."
+        if [ "$open_app" -eq 0 ]; then echo "Open it from Applications or Spotlight."; fi
+    else
+        echo "Audio Snap is installed. Its panel is open under the headphones icon in your menu bar: click Add Shortcut next to a device and press a key combination."
+        if [ "$open_app" -eq 0 ]; then echo "To open it, run: open \"$target\" (or find Audio Snap in Spotlight)."; fi
+    fi
+}
+
+main "$@"
