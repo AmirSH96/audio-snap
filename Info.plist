@@ -25,6 +25,6 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Audio Snap lists paired Bluetooth audio devices and connects them when you choose Connect Only.</string>
+	<string>Audio Snap lists paired Bluetooth audio devices and connects them when you press a shortcut or choose Connect.</string>
 </dict>
 </plist>

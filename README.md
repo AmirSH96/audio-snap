@@ -38,7 +38,7 @@ Jump between built-in speakers, USB, HDMI, Bluetooth, and virtual outputs. One s
 
 ### 🎧 Connect Bluetooth
 
-Connect paired earbuds, a headset, or a speaker without opening System Settings. Routing stays with macOS and your call app.
+Connect paired earbuds, a headset, or a speaker and send the Mac's sound to it, all without opening System Settings.
 
 </td>
 <td width="33%" valign="top">
@@ -101,6 +101,13 @@ open "/Applications/Audio Snap.app"
 > [!TIP]
 > If the build stops at the icon step with *A required plugin failed to load*, Xcode's first-launch setup is unfinished. Run `xcodebuild -runFirstLaunch` once, then build again.
 
+> [!NOTE]
+> macOS remembers permissions such as Bluetooth by the app's signature. The default ad hoc signature changes with every build, so macOS asks again after each rebuild. To keep permissions, sign with a code signing identity from your keychain (`security find-identity -v -p codesigning` lists them):
+>
+> ```sh
+> AUDIO_SNAP_SIGN_IDENTITY="Your Identity Name" bash build.sh
+> ```
+
 ## Usage
 
 Click the **headphones icon** in the menu bar to open the panel.
@@ -109,14 +116,14 @@ Click the **headphones icon** in the menu bar to open the panel.
 2. Click **Record Shortcut** on its row.
 3. Press a key together with <kbd>⌃</kbd>, <kbd>⌥</kbd>, <kbd>⇧</kbd>, or <kbd>⌘</kbd>, for example <kbd>⌥</kbd> <kbd>⇧</kbd> <kbd>1</kbd>.
 
-The shortcut saves the moment you press it and works from any app while Audio Snap is running. Press <kbd>Esc</kbd> to cancel, or choose **Type Instead** to enter it as text, such as `Option+Shift+1`. If the combination is already taken, Audio Snap tells you and keeps your previous shortcut.
+That's it: the shortcut saves the moment you press it and works from any app while Audio Snap is running. Press <kbd>Esc</kbd> to cancel. To change a shortcut, record a new one; to clear it, click the **×** next to its keys. If the combination is already taken, Audio Snap tells you and keeps your previous shortcut.
 
 Each device row offers one action, which its shortcut also runs:
 
 | Action | What it does | Good for |
 | :-- | :-- | :-- |
 | **Switch Output** | Makes the device the Mac's default playback output | Sending all sound to speakers, a display, or headphones |
-| **Connect Only** | Opens the Bluetooth connection and changes nothing else | Bringing in earbuds or a headset and letting macOS route audio |
+| **Connect** | Connects the device if needed, then makes it the playback output | Jumping back to earbuds or a headset in one keystroke, even when they are already connected |
 
 A small on-screen badge confirms each action: connected, switched, already active, or unavailable. The **•••** menu holds **Show in Window**, **Open at Login**, **Retry Shortcuts**, and **Quit**.
 
@@ -126,9 +133,9 @@ A small on-screen badge confirms each action: connected, switched, already activ
 flowchart LR
     K["⌨️ Your shortcut"] --> A["Audio Snap"]
     A -- "Switch Output" --> C["Core Audio<br/>default output"]
-    A -- "Connect Only" --> B["IOBluetooth<br/>connection"]
+    A -- "Connect" --> B["IOBluetooth<br/>connection"]
     C --> S["Apps that follow<br/>the system output"]
-    B --> R["macOS chooses<br/>the route"]
+    B --> C
 ```
 
 Audio Snap is a small native app built only on Apple frameworks.
@@ -140,7 +147,7 @@ Audio Snap is a small native app built only on Apple frameworks.
 | Bluetooth connections | IOBluetooth `openConnection()` |
 | Open at Login | ServiceManagement `SMAppService` |
 
-It writes exactly one system setting, the default playback output, and only when you press a **Switch Output** shortcut or button. It never changes the microphone, the alert sound device, or any app's own audio settings.
+It writes exactly one system setting, the default playback output, and only when you press a shortcut or click **Switch Output** or **Connect**. It never changes the microphone, the alert sound device, or any app's own audio settings.
 
 ## Privacy
 
@@ -184,13 +191,12 @@ The tests use synthetic devices. Real Bluetooth connections and call behavior ne
 
 | File | Role |
 | :-- | :-- |
-| `App.swift` | App lifecycle, menu bar item, shortcut bindings, and actions |
+| `App.swift` | App lifecycle, menu bar item, shortcut recording and bindings, and actions |
 | `AudioOutputs.swift` | Playback device list and default output switching |
 | `Bluetooth.swift` | Paired Bluetooth devices and connections |
 | `Hotkeys.swift` | Shortcut parsing and global hotkey registration |
 | `DeviceBindings.swift` | Saved shortcut assignments |
 | `ShortcutPanel.swift` | The main panel interface |
-| `ShortcutRecorder.swift` | Shortcut capture |
 | `ActivityPanel.swift` | The menu bar panel window |
 | `MainWindow.swift` | Window mode |
 | `ConnectionFeedback.swift` | On-screen confirmation badge |

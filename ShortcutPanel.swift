@@ -10,6 +10,7 @@ struct ShortcutPanelDevice: Identifiable {
     let isConnected: Bool
     let isAudioOutput: Bool
     let isConnecting: Bool
+    let isRecording: Bool
     let shortcut: String?
     let keycaps: [String]
     let warning: String?
@@ -26,9 +27,8 @@ struct ShortcutPanel: View {
     let opensInWindow: Bool
     let connect: (String) -> Void
     let enableBluetooth: () -> Void
-    let save: (String, String) -> String?
-    let shortcutConflict: (String, AudioHotkey) -> String?
-    let registerCapture: (UUID, ((AudioHotkey) -> Bool)?) -> Void
+    let startRecording: (String) -> Void
+    let cancelRecording: () -> Void
     let remove: (String) -> Void
     let retry: () -> Void
     let toggleLogin: () -> Void
@@ -46,9 +46,8 @@ struct ShortcutPanel: View {
         opensInWindow: Bool,
         connect: @escaping (String) -> Void,
         enableBluetooth: @escaping () -> Void,
-        save: @escaping (String, String) -> String?,
-        shortcutConflict: @escaping (String, AudioHotkey) -> String?,
-        registerCapture: @escaping (UUID, ((AudioHotkey) -> Bool)?) -> Void,
+        startRecording: @escaping (String) -> Void,
+        cancelRecording: @escaping () -> Void,
         remove: @escaping (String) -> Void,
         retry: @escaping () -> Void,
         toggleLogin: @escaping () -> Void,
@@ -65,9 +64,8 @@ struct ShortcutPanel: View {
         self.opensInWindow = opensInWindow
         self.connect = connect
         self.enableBluetooth = enableBluetooth
-        self.save = save
-        self.shortcutConflict = shortcutConflict
-        self.registerCapture = registerCapture
+        self.startRecording = startRecording
+        self.cancelRecording = cancelRecording
         self.remove = remove
         self.retry = retry
         self.toggleLogin = toggleLogin
@@ -77,20 +75,9 @@ struct ShortcutPanel: View {
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    private struct Editor {
-        var deviceID: String?
-        var draft = ""
-        var error: String?
-        var isRecording = false
-    }
-
-    private var editorState = State(wrappedValue: Editor())
-    @FocusState private var shortcutFocused: Bool
 
     private let panelWidth: CGFloat = 404
-    private var editing: String? { editorState.wrappedValue.deviceID }
 
     private var accent: Color {
         colorScheme == .dark ? Color(red: 0.71, green: 0.73, blue: 1) : Color(red: 0.23, green: 0.23, blue: 0.64)
@@ -115,10 +102,6 @@ struct ShortcutPanel: View {
             header
             VStack(alignment: .leading, spacing: 11) {
                 deviceList
-
-                if let device = devices.first(where: { $0.id == editing }) {
-                    editor(device)
-                }
 
                 if let status, !status.isEmpty, status != "Audio Snap" {
                     statusLine(status)
@@ -369,14 +352,14 @@ struct ShortcutPanel: View {
             RoundedRectangle(cornerRadius: 16)
                 .fill(rowBacking)
                 .overlay {
-                    if editing == device.id || device.isAudioOutput {
+                    if device.isRecording || device.isAudioOutput {
                         RoundedRectangle(cornerRadius: 16).fill(accent.opacity(colorScheme == .dark ? 0.12 : 0.065))
                     }
                 }
         }
         .overlay {
             RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(editing == device.id || device.isAudioOutput ? accent.opacity(0.48) : lineColor, lineWidth: 1)
+                .strokeBorder(device.isRecording || device.isAudioOutput ? accent.opacity(0.48) : lineColor, lineWidth: 1)
                 .allowsHitTesting(false)
         }
     }
@@ -401,7 +384,7 @@ struct ShortcutPanel: View {
         let button = Button {
             connect(device.id)
         } label: {
-            Text(device.isBluetooth ? "Connect Only" : "Switch Output")
+            Text(device.isBluetooth ? "Connect" : "Switch Output")
                 .font(.system(size: 11, weight: .semibold))
         }
         .accessibilityLabel(device.isBluetooth ? "Connect \(device.name) over Bluetooth" : "Switch playback output to \(device.name)")
@@ -416,109 +399,55 @@ struct ShortcutPanel: View {
     }
 
     private func shortcutButton(_ device: ShortcutPanelDevice) -> some View {
-        Button {
-            animate {
-                editorState.wrappedValue = Editor(deviceID: device.id, draft: device.shortcut ?? "", isRecording: true)
-            }
-            shortcutFocused = false
-        } label: {
-            HStack(spacing: 5) {
-                Label("Record Shortcut", systemImage: "keyboard")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(accent)
-                Spacer(minLength: 2)
-                ForEach(Array(device.keycaps.enumerated()), id: \.offset) { _, key in
-                    Text(key)
-                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                        .frame(minWidth: 22, minHeight: 22)
-                        .padding(.horizontal, key.count > 1 ? 3 : 0)
-                        .foregroundStyle(.primary)
-                        .background(colorScheme == .dark ? Color(red: 0.16, green: 0.18, blue: 0.27) : .white, in: RoundedRectangle(cornerRadius: 6))
-                        .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(lineColor, lineWidth: 1) }
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Record shortcut for \(device.name)")
-        .accessibilityValue(device.shortcut ?? "Unassigned")
-        .help("Record Keyboard Shortcut")
-    }
-
-    private func editor(_ device: ShortcutPanelDevice) -> some View {
-        VStack(alignment: .leading, spacing: 9) {
-            Text("Shortcut for \(device.name)")
-                .font(.system(size: 12, weight: .semibold))
-                .lineLimit(1)
-                .accessibilityAddTraits(.isHeader)
-            HStack(spacing: 8) {
-                if editorState.wrappedValue.isRecording {
-                    ShortcutRecorder(
-                        onCapture: { hotkey in
-                            editorState.wrappedValue.draft = hotkey.configText
-                            editorState.wrappedValue.isRecording = false
-                            // A recorded shortcut is saved at once; a conflict keeps the editor open with the error.
-                            if let conflict = shortcutConflict(device.id, hotkey) {
-                                editorState.wrappedValue.error = conflict
-                            } else {
-                                commit(device.id)
-                            }
-                        },
-                        onCancel: stopRecording,
-                        onError: { editorState.wrappedValue.error = $0 },
-                        register: registerCapture
-                    )
-                    .id(device.id)
-                    Button("Type Instead", action: stopRecording)
-                        .accessibilityLabel("Type shortcut instead of recording")
-                } else {
-                    TextField("Option+Shift+P", text: editorState.projectedValue.draft)
-                        .font(.system(size: 12, design: .monospaced))
-                        .textFieldStyle(.roundedBorder)
-                        .focused($shortcutFocused)
-                        .accessibilityLabel("Keyboard shortcut for \(device.name)")
-                        .onSubmit { commit(device.id) }
-                        .onChange(of: editorState.wrappedValue.draft) { _ in editorState.wrappedValue.error = nil }
-                    Button("Record") {
-                        editorState.wrappedValue.error = nil
-                        shortcutFocused = false
-                        editorState.wrappedValue.isRecording = true
+        HStack(spacing: 6) {
+            Button {
+                if device.isRecording { cancelRecording() } else { startRecording(device.id) }
+            } label: {
+                HStack(spacing: 5) {
+                    if device.isRecording {
+                        Label("Press a shortcut…", systemImage: "record.circle")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(accent)
+                        Spacer(minLength: 2)
+                        Text("esc to cancel")
+                            .font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(.secondary)
+                    } else {
+                        Label("Record Shortcut", systemImage: "keyboard")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(accent)
+                        Spacer(minLength: 2)
+                        ForEach(Array(device.keycaps.enumerated()), id: \.offset) { _, key in
+                            Text(key)
+                                .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                                .frame(minWidth: 22, minHeight: 22)
+                                .padding(.horizontal, key.count > 1 ? 3 : 0)
+                                .foregroundStyle(.primary)
+                                .background(colorScheme == .dark ? Color(red: 0.16, green: 0.18, blue: 0.27) : .white, in: RoundedRectangle(cornerRadius: 6))
+                                .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(lineColor, lineWidth: 1) }
+                        }
                     }
-                    .accessibilityLabel("Record shortcut for \(device.name)")
                 }
+                .frame(minHeight: 22)
+                .contentShape(Rectangle())
             }
-            .controlSize(.small)
+            .buttonStyle(.plain)
+            .accessibilityLabel(device.isRecording ? "Recording a shortcut for \(device.name)" : "Record shortcut for \(device.name)")
+            .accessibilityValue(device.shortcut ?? "Unassigned")
+            .accessibilityHint(device.isRecording ? "Press a key combination, or Escape to cancel." : "Then press a key combination.")
+            .help(device.isRecording ? "Press a key combination, or Esc to cancel" : "Click, then press a key combination")
 
-            if let error = editorState.wrappedValue.error {
-                Label(error, systemImage: "exclamationmark.circle")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.red)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-
-            HStack(spacing: 8) {
-                if device.shortcut != nil {
-                    Button("Remove", role: .destructive) {
-                        remove(device.id)
-                        closeEditor()
-                    }
-                    .buttonStyle(.borderless)
+            if device.shortcut != nil, !device.isRecording {
+                Button { remove(device.id) } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.system(size: 13))
+                        .foregroundStyle(.secondary)
                 }
-                Spacer()
-                Button("Cancel") {
-                    if editorState.wrappedValue.isRecording { stopRecording() } else { closeEditor() }
-                }
-                    .keyboardShortcut(.cancelAction)
-                Button("Save") { commit(device.id) }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(editorState.wrappedValue.isRecording || editorState.wrappedValue.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .buttonStyle(.plain)
+                .accessibilityLabel("Remove shortcut for \(device.name)")
+                .help("Remove Shortcut")
             }
-            .controlSize(.small)
         }
-        .padding(12)
-        .background(accent.opacity(0.06), in: RoundedRectangle(cornerRadius: 14))
-        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(lineColor, lineWidth: 1).allowsHitTesting(false) }
     }
 
     private func statusLine(_ message: String) -> some View {
@@ -539,35 +468,6 @@ struct ShortcutPanel: View {
         if name.localizedCaseInsensitiveContains("airpods") { return "airpods" }
         if name.localizedCaseInsensitiveContains("speaker") { return "speaker.wave.2" }
         return "headphones"
-    }
-
-    private func commit(_ id: String) {
-        let shortcutDraft = editorState.wrappedValue.draft
-        guard !editorState.wrappedValue.isRecording,
-              !shortcutDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        if let result = save(id, shortcutDraft) {
-            editorState.wrappedValue.error = result
-            shortcutFocused = true
-        } else {
-            closeEditor()
-        }
-    }
-
-    private func stopRecording() {
-        editorState.wrappedValue.isRecording = false
-        editorState.wrappedValue.error = nil
-        shortcutFocused = true
-    }
-
-    private func closeEditor() {
-        shortcutFocused = false
-        animate {
-            editorState.wrappedValue = Editor()
-        }
-    }
-
-    private func animate(_ change: () -> Void) {
-        withAnimation(reduceMotion ? nil : .timingCurve(0.22, 0.55, 0.48, 1, duration: 0.24), change)
     }
 }
 

@@ -5,6 +5,9 @@ source_dir="$(cd "$(dirname "$0")" && pwd)"
 app="${1:-$source_dir/build/Audio Snap.app}"
 cache="${2:-$source_dir/build/swift-cache}"
 icon_name="AudioSnapIcon"
+# macOS keys permissions such as Bluetooth to the signature. An ad hoc signature changes with
+# every build; set AUDIO_SNAP_SIGN_IDENTITY to a keychain identity to keep them across rebuilds.
+sign_identity="${AUDIO_SNAP_SIGN_IDENTITY:--}"
 icon="$source_dir/$icon_name.icon"
 if [[ ! -d "$icon" ]]; then
     printf '%s\n' "error: required app icon not found: $icon" >&2
@@ -29,12 +32,11 @@ xcrun --sdk macosx swiftc -O -swift-version 5 \
     "$source_dir/Hotkeys.swift" \
     "$source_dir/MainWindow.swift" \
     "$source_dir/ShortcutPanel.swift" \
-    "$source_dir/ShortcutRecorder.swift" \
     -o "$app/Contents/MacOS/AudioSnap"
 cp "$source_dir/Info.plist" "$app/Contents/Info.plist"
 if xattr -p com.apple.FinderInfo "$app" >/dev/null 2>&1; then
     xattr -d com.apple.FinderInfo "$app"
 fi
-codesign --force --sign - "$app"
+codesign --force --sign "$sign_identity" "$app"
 codesign --verify --strict "$app"
 printf '%s\n' "$app"

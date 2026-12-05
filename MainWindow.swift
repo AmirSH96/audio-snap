@@ -3,6 +3,7 @@ import SwiftUI
 
 final class MainWindowPresenter: NSObject, NSWindowDelegate {
     private let window: NSWindow
+    var onHide: (() -> Void)?
     private var hostingView: NSHostingView<ShortcutWindowContent>?
 
     override init() {
@@ -41,6 +42,7 @@ final class MainWindowPresenter: NSObject, NSWindowDelegate {
 
     func hide() {
         window.orderOut(nil)
+        onHide?()
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {

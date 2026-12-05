@@ -39,7 +39,7 @@ func testDeviceBindings() throws {
     ]])
     defaults.set(legacy, forKey: legacyKey)
     let connect = DeviceBinding(target: .bluetooth(address: address), hotkey: try AudioHotkey("Control+Option+Command+C"))
-    try expectBinding(try DeviceBindings.load(from: defaults) == [connect], "Legacy shortcuts must migrate as Connect Only.")
+    try expectBinding(try DeviceBindings.load(from: defaults) == [connect], "Legacy shortcuts must migrate as Connect.")
     try expectBinding(defaults.object(forKey: legacyKey) == nil, "Migration must remove the legacy entry with device names.")
     guard let migrated = defaults.object(forKey: currentKey) as? Data else {
         throw BindingTestFailure(description: "Migration did not save current bindings.")

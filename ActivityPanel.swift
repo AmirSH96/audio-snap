@@ -3,6 +3,7 @@ import SwiftUI
 
 final class ActivityPanel {
     private(set) var isShown = false
+    var onClose: (() -> Void)?
     private let panel = ActivityWindow(
         contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true
     )
@@ -92,6 +93,7 @@ final class ActivityPanel {
         let closingID = transition
         isShown = false
         isOpening = false
+        onClose?()
         if reduceMotion { panel.orderOut(nil); return }
 
         panel.hasShadow = false

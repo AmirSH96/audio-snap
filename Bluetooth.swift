@@ -38,6 +38,25 @@ enum BluetoothAudio {
         }
     }
 
+    /// Waits for the playback endpoint macOS publishes for a paired device. A device that just
+    /// connected usually needs a moment before its audio output appears.
+    static func waitForPlaybackOutput(id: String, timeout: TimeInterval, completion: @escaping (String?) -> Void) {
+        queue.async {
+            let deadline = Date().addingTimeInterval(timeout)
+            var uid = playbackOutputUID(id: id)
+            while uid == nil, Date() < deadline {
+                Thread.sleep(forTimeInterval: 0.25)
+                uid = playbackOutputUID(id: id)
+            }
+            DispatchQueue.main.async { completion(uid) }
+        }
+    }
+
+    private static func playbackOutputUID(id: String) -> String? {
+        guard let normalizedID = normalizedAddress(id) else { return nil }
+        return AudioOutputs.bluetoothOutputSnapshot().first { outputMatchesAddress($0, id: normalizedID) }?.uid
+    }
+
     static func loadDevices(completion: @escaping ([Device]) -> Void) {
         queue.async {
             let devices = pairedDevices()

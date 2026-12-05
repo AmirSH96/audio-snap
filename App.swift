@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import CoreBluetooth
 import SwiftUI
 import os
@@ -25,7 +26,8 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
     private lazy var mainWindow = MainWindowPresenter()
     private var registry: AudioHotkeyRegistry?
     private var outputObservation: AudioOutputs.Observation?
-    private var shortcutCapture: (id: UUID, handle: (AudioHotkey) -> Bool)?
+    private var recordingID: String?
+    private var recordingMonitor: Any?
     private var bindings: [DeviceBinding] = []
     private var bindingsReadable = true
     private var registered: Set<AudioHotkey> = []
@@ -62,6 +64,8 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
         }
         bluetoothEnabled = defaults.bool(forKey: bluetoothEnabledKey) && CBManager.authorization != .notDetermined
         retryShortcuts()
+        activityPanel.onClose = { [weak self] in self?.stopRecording() }
+        mainWindow.onHide = { [weak self] in self?.stopRecording() }
         outputObservation = AudioOutputs.observeChanges { [weak self] in
             self?.refreshOutputs()
         }
@@ -79,6 +83,10 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationDidResignActive(_ notification: Notification) {
+        stopRecording()
+    }
 
     private func configurePresentation() {
         if opensInWindow {
@@ -267,6 +275,7 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
             return ShortcutPanelDevice(id: row.target.id, name: name, detail: row.detail,
                                        isBluetooth: isBluetooth, isAvailable: row.isAvailable, isConnected: row.isConnected,
                                        isAudioOutput: row.isAudioOutput, isConnecting: pendingTarget == row.target,
+                                       isRecording: recordingID == row.target.id,
                                        shortcut: hotkey?.configText, keycaps: hotkey?.keycaps ?? [],
                                        warning: problems[row.target.id])
         }
@@ -277,28 +286,14 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
                                   opensInWindow: opensInWindow,
                                   connect: { [weak self] id in self?.performAction(for: id) },
                                   enableBluetooth: { [weak self] in self?.enableBluetooth() },
-                                  save: { [weak self] id, shortcut in self?.saveFromPanel(id: id, shortcut: shortcut) },
-                                  shortcutConflict: { [weak self] id, hotkey in self?.shortcutConflict(id: id, hotkey: hotkey)?.localizedDescription },
-                                  registerCapture: { [weak self] id, handle in self?.registerCapture(id: id, handle: handle) },
+                                  startRecording: { [weak self] id in self?.startRecording(id: id) },
+                                  cancelRecording: { [weak self] in self?.stopRecording() },
                                   remove: { [weak self] id in self?.removeShortcut(id) },
                                   retry: { [weak self] in self?.retryShortcuts() },
                                   toggleLogin: { [weak self] in self?.toggleLogin() },
                                   togglePresentation: { [weak self] in self?.togglePresentation() },
                                   quit: { NSApp.terminate(nil) })
         if opensInWindow { mainWindow.update(panel) } else { activityPanel.update(panel) }
-    }
-
-    private func saveFromPanel(id: String, shortcut: String) -> String? {
-        guard bindingsReadable else { return AppError.settingsUnreadable.localizedDescription }
-        guard let row = currentRows().first(where: { $0.target.id == id }) else { return "That device is no longer available." }
-        do {
-            try save(target: row.target, hotkey: AudioHotkey(shortcut))
-            report("Shortcut saved")
-            return nil
-        } catch {
-            refreshPanel()
-            return error.localizedDescription
-        }
     }
 
     @objc private func retryShortcuts() {
@@ -326,8 +321,13 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
         if registry == nil { registry = try AudioHotkeyRegistry() }
         guard let registry else { throw AppError.shortcutServiceUnavailable }
         try registry.register(hotkey) { [weak self] in
-            guard let self, self.shortcutCapture?.handle(hotkey) != true,
-                  let binding = self.bindings.first(where: { $0.hotkey == hotkey }) else { return }
+            guard let self else { return }
+            // While a row is recording, pressing an existing shortcut records it instead of running it.
+            if self.recordingID != nil, NSApp.isActive {
+                self.finishRecording(hotkey)
+                return
+            }
+            guard let binding = self.bindings.first(where: { $0.hotkey == hotkey }) else { return }
             self.perform(binding.target)
         }
         registered.insert(hotkey)
@@ -338,12 +338,62 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
         registered.remove(hotkey)
     }
 
-    private func registerCapture(id: UUID, handle: ((AudioHotkey) -> Bool)?) {
-        if let handle {
-            shortcutCapture = (id, handle)
-        } else if shortcutCapture?.id == id {
-            shortcutCapture = nil
+    /// Arms one row: the next key combination pressed while Audio Snap is active becomes its shortcut.
+    /// Keys are read with a local event monitor, so recording never depends on keyboard focus.
+    private func startRecording(id: String) {
+        guard bindingsReadable else { return }
+        stopRecording()
+        recordingID = id
+        problems[id] = nil
+        NSApp.activate(ignoringOtherApps: true)
+        recordingMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, self.recordingID != nil else { return event }
+            self.recordKey(event)
+            return nil
         }
+        refreshPanel()
+    }
+
+    private func recordKey(_ event: NSEvent) {
+        guard let id = recordingID else { return }
+        let flags = event.modifierFlags.intersection([.control, .option, .shift, .command])
+        if flags.isEmpty, event.keyCode == UInt16(kVK_Escape) {
+            stopRecording()
+            return
+        }
+        guard !event.isARepeat else { return }
+        var modifiers: UInt32 = 0
+        if flags.contains(.control) { modifiers |= UInt32(controlKey) }
+        if flags.contains(.option) { modifiers |= UInt32(optionKey) }
+        if flags.contains(.shift) { modifiers |= UInt32(shiftKey) }
+        if flags.contains(.command) { modifiers |= UInt32(cmdKey) }
+        guard let hotkey = try? AudioHotkey(keyCode: UInt32(event.keyCode), modifiers: modifiers) else {
+            problems[id] = "Hold ⌃, ⌥, ⇧, or ⌘ while you press a key."
+            refreshPanel()
+            return
+        }
+        finishRecording(hotkey)
+    }
+
+    private func finishRecording(_ hotkey: AudioHotkey) {
+        guard let id = recordingID else { return }
+        stopRecording()
+        guard let row = currentRows().first(where: { $0.target.id == id }) else { return }
+        do {
+            try save(target: row.target, hotkey: hotkey)
+            report("Shortcut saved")
+        } catch {
+            problems[id] = error.localizedDescription
+            refreshPanel()
+        }
+    }
+
+    private func stopRecording() {
+        if let recordingMonitor { NSEvent.removeMonitor(recordingMonitor) }
+        recordingMonitor = nil
+        guard recordingID != nil else { return }
+        recordingID = nil
+        refreshPanel()
     }
 
     private func shortcutConflict(id: String, hotkey: AudioHotkey) -> AppError? {
@@ -442,11 +492,40 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
         BluetoothAudio.connect(id: address) { [weak self] result in
             guard let self else { return }
             switch result {
-            case .success(.alreadyConnected): self.finish(.alreadyConnected, name: name, message: "\(name) is already connected")
-            case .success(.connected): self.finish(.connected, name: name, message: "Connected to \(name)")
-            case .failure(let error): self.finish(.unavailable, name: name, message: error.localizedDescription)
+            case .success(let outcome):
+                self.playThrough(address: address, name: name, outcome: outcome)
+            case .failure(let error):
+                self.finish(.unavailable, name: name, message: error.localizedDescription)
+                self.loadDevices()
             }
-            self.loadDevices()
+        }
+    }
+
+    /// After connecting, send the Mac's sound to the device, so its shortcut also switches back to it
+    /// when it was already connected but another output was playing.
+    private func playThrough(address: String, name: String, outcome: BluetoothAudio.ConnectionOutcome) {
+        let wasConnected = outcome == .alreadyConnected
+        BluetoothAudio.waitForPlaybackOutput(id: address, timeout: wasConnected ? 2 : 8) { [weak self] uid in
+            guard let self else { return }
+            guard let uid else {
+                self.finish(wasConnected ? .alreadyConnected : .connected, name: name,
+                            message: wasConnected ? "\(name) is already connected" : "Connected to \(name)")
+                self.loadDevices()
+                return
+            }
+            AudioOutputs.select(uid: uid) { [weak self] result in
+                guard let self else { return }
+                switch result {
+                case .success(.switched):
+                    self.finish(wasConnected ? .outputSelected : .connected, name: name, message: "Playing on \(name)")
+                case .success(.alreadySelected):
+                    self.finish(wasConnected ? .alreadySelected : .connected, name: name,
+                                message: wasConnected ? "\(name) is already playing" : "Connected to \(name)")
+                case .failure(let error):
+                    self.finish(wasConnected ? .alreadyConnected : .connected, name: name, message: error.localizedDescription)
+                }
+                self.loadDevices()
+            }
         }
     }
 
