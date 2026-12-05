@@ -21,19 +21,22 @@ actool="${AUDIO_SNAP_ACTOOL:-$(xcrun --sdk macosx --find actool)}"
     --output-partial-info-plist "$cache/icon-info.plist" --errors --warnings
 test -f "$app/Contents/Resources/Assets.car"
 test -f "$app/Contents/Resources/$icon_name.icns"
-xcrun --sdk macosx swiftc -O -swift-version 5 \
-    -target "$(uname -m)-apple-macos13.0" -module-cache-path "$cache" \
-    "$source_dir/ActivityPanel.swift" \
-    "$source_dir/App.swift" \
-    "$source_dir/AudioOutputs.swift" \
-    "$source_dir/Bluetooth.swift" \
-    "$source_dir/ConnectionFeedback.swift" \
-    "$source_dir/DeviceBindings.swift" \
-    "$source_dir/Hotkeys.swift" \
-    "$source_dir/MainWindow.swift" \
-    "$source_dir/SettingsCard.swift" \
-    "$source_dir/ShortcutPanel.swift" \
-    -o "$app/Contents/MacOS/AudioSnap"
+# One slice per architecture, joined into a universal binary that runs on Apple silicon and
+# Intel Macs. Set AUDIO_SNAP_ARCHS="arm64" for a faster single-architecture build.
+read -r -a archs <<< "${AUDIO_SNAP_ARCHS:-arm64 x86_64}"
+sources=()
+for name in ActivityPanel App AudioOutputs Bluetooth ConnectionFeedback DeviceBindings Hotkeys MainWindow SettingsCard ShortcutPanel; do
+    sources+=("$source_dir/$name.swift")
+done
+slices=()
+for arch in "${archs[@]}"; do
+    xcrun --sdk macosx swiftc -O -swift-version 5 \
+        -target "$arch-apple-macos13.0" -module-cache-path "$cache/$arch" \
+        "${sources[@]}" \
+        -o "$cache/AudioSnap-$arch"
+    slices+=("$cache/AudioSnap-$arch")
+done
+lipo -create "${slices[@]}" -output "$app/Contents/MacOS/AudioSnap"
 cp "$source_dir/Info.plist" "$app/Contents/Info.plist"
 if xattr -p com.apple.FinderInfo "$app" >/dev/null 2>&1; then
     xattr -d com.apple.FinderInfo "$app"
