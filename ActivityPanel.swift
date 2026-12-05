@@ -4,9 +4,11 @@ import SwiftUI
 final class ActivityPanel {
     private(set) var isShown = false
     var onClose: (() -> Void)?
-    /// Asked before the panel closes on losing focus; true keeps it open while the settings card has focus.
-    var keepsOpen: (() -> Bool)?
-    var window: NSWindow { panel }
+    /// Asked first when Esc is pressed; returning true (the settings drawer closed) keeps the panel open.
+    var handlesCancel: (() -> Bool)?
+    /// The side the settings drawer opens on. The device list stays put under the menu bar icon
+    /// and the panel grows toward the drawer.
+    var drawerLeading = false { didSet { surface.pinsContentTrailing = drawerLeading } }
     private let panel = ActivityWindow(
         contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true
     )
@@ -17,6 +19,10 @@ final class ActivityPanel {
     private var contentSize = NSSize(width: 404, height: 220)
     private var transition = 0
     private var isOpening = false
+    private var isResizingWidth = false
+    /// The device list's own height, which the panel shrinks back to when the drawer closes.
+    private var mainColumnHeight: CGFloat = 0
+    private static let resizeTiming = CAMediaTimingFunction(controlPoints: 0.19, 0.76, 0.24, 1)
 
     init() {
         panel.contentView = surface
@@ -28,19 +34,19 @@ final class ActivityPanel {
         panel.animationBehavior = .none
         panel.ignoresMouseEvents = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        panel.onCancel = { [weak self] in self?.close() }
-        panel.onResignKey = { [weak self] in
-            guard let self, !(self.keepsOpen?() ?? false) else { return }
+        panel.onCancel = { [weak self] in
+            guard let self, !(self.handlesCancel?() ?? false) else { return }
             self.close()
         }
+        panel.onResignKey = { [weak self] in self?.close() }
     }
 
     func update(_ content: ShortcutPanel) {
-        let view = MeasuredActivityContent(content: content) { [weak self] size in
+        let view = MeasuredActivityContent(content: content, onSize: { [weak self] size in
             guard size.width > 0, size.height > 0 else { return }
             // Wait until SwiftUI completes its layout pass before resizing the window.
             DispatchQueue.main.async { self?.updateSize(size) }
-        }
+        }, onMainColumnHeight: { [weak self] height in self?.mainColumnHeight = height })
         if let hostingView {
             hostingView.rootView = view
         } else {
@@ -124,13 +130,60 @@ final class ActivityPanel {
         return NSRect(x: anchorFrame.midX - width / 2, y: anchorFrame.midY - height / 2, width: width, height: height)
     }
 
+    /// True when a drawer `width` wide has to open on the left: there is no room for it on the
+    /// right of the device list, and there is on the left.
+    func drawerOpensLeading(width: CGFloat) -> Bool {
+        guard let visible = screen?.visibleFrame else { return false }
+        let main = min(ShortcutPanel.width, visible.width - 16)
+        let left = min(max(anchorFrame.midX - main / 2, visible.minX + 8), visible.maxX - main - 8)
+        return left + main + width > visible.maxX - 8 && left - width >= visible.minX + 8
+    }
+
+    /// Slides the panel's edge back over the settings drawer, keeping the device list in place,
+    /// then calls `completion` so the drawer can be removed out of sight.
+    func collapseDrawer(_ completion: @escaping () -> Void) {
+        let extra = targetFrame.width - min(ShortcutPanel.width, targetFrame.width)
+        guard isShown, !isOpening, extra > 0.5 else { completion(); return }
+        var frame = targetFrame
+        if drawerLeading { frame.origin.x += extra }
+        frame.size.width -= extra
+        if mainColumnHeight > 0, mainColumnHeight < frame.height {
+            frame.origin.y = frame.maxY - mainColumnHeight
+            frame.size.height = mainColumnHeight
+        }
+        animateWidth(to: frame, duration: 0.22) { [weak self] in
+            // The drawer is out of sight; size for the content without it so nothing re-expands
+            // before SwiftUI reports the new size.
+            self?.contentSize = frame.size
+            completion()
+        }
+    }
+
     private func expandedFrame() -> NSRect {
         guard let visible = screen?.visibleFrame else { return NSRect(origin: anchorFrame.origin, size: contentSize) }
         let width = min(contentSize.width, max(1, visible.width - 16))
         let top = min(anchorFrame.minY, visible.maxY)
         let height = min(contentSize.height, max(1, top - visible.minY - 8))
-        let left = min(max(anchorFrame.midX - width / 2, visible.minX + 8), visible.maxX - width - 8)
+        // The device list is centered under the icon; anything wider is the drawer, on its side.
+        let main = min(ShortcutPanel.width, width)
+        let drawer = drawerLeading ? width - main : 0
+        let left = min(max(anchorFrame.midX - main / 2 - drawer, visible.minX + 8), visible.maxX - width - 8)
         return NSRect(x: left, y: top - height, width: width, height: height)
+    }
+
+    private func animateWidth(to frame: NSRect, duration: TimeInterval, completion: (() -> Void)? = nil) {
+        targetFrame = frame
+        isResizingWidth = true
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = duration
+            context.timingFunction = Self.resizeTiming
+            panel.animator().setFrame(frame, display: true)
+        }, completionHandler: { [weak self] in
+            guard let self else { return }
+            self.isResizingWidth = false
+            completion?()
+            self.resizeIfNeeded()
+        })
     }
 
     private func updateSize(_ size: NSSize) {
@@ -140,10 +193,15 @@ final class ActivityPanel {
     }
 
     private func resizeIfNeeded() {
-        guard isShown, !isOpening else { return }
+        guard isShown, !isOpening, !isResizingWidth else { return }
         surface.contentSize = contentSize
         let next = expandedFrame()
         if next != targetFrame {
+            // The drawer opening: the glass grows sideways and uncovers it.
+            if abs(next.width - targetFrame.width) > 0.5, !reduceMotion {
+                animateWidth(to: next, duration: 0.3)
+                return
+            }
             targetFrame = next
             panel.setFrame(next, display: false)
         }
@@ -171,6 +229,9 @@ private final class ActivityWindow: NSPanel {
 
 private final class ActivitySurface: NSView {
     var contentSize = NSSize(width: 404, height: 220) { didSet { needsLayout = true } }
+    /// While the panel is narrower than its content (the drawer sliding in or out), keep the content's
+    /// trailing edge in view instead of its leading one, so the device list never moves.
+    var pinsContentTrailing = false { didSet { needsLayout = true } }
     private weak var contentView: NSView?
     private let glyph = NSImageView()
     private let shell = CALayer()
@@ -229,7 +290,8 @@ private final class ActivitySurface: NSView {
         }
         CATransaction.commit()
         backdrop?.frame = bounds
-        contentView?.frame = NSRect(x: (bounds.width - contentSize.width) / 2, y: 0, width: contentSize.width, height: contentSize.height)
+        let x = pinsContentTrailing ? bounds.width - contentSize.width : 0
+        contentView?.frame = NSRect(x: x, y: 0, width: contentSize.width, height: contentSize.height)
         glyph.frame = NSRect(x: glyphPosition.x - 8, y: glyphPosition.y - 8, width: 16, height: 16)
     }
 
@@ -335,6 +397,7 @@ private final class ActivitySurface: NSView {
 private struct MeasuredActivityContent: View {
     let content: ShortcutPanel
     let onSize: (CGSize) -> Void
+    let onMainColumnHeight: (CGFloat) -> Void
 
     var body: some View {
         content.fixedSize(horizontal: true, vertical: true)
@@ -344,6 +407,7 @@ private struct MeasuredActivityContent: View {
                 }
             }
             .onPreferenceChange(ActivityContentSize.self, perform: onSize)
+            .onPreferenceChange(MainColumnHeight.self, perform: onMainColumnHeight)
     }
 }
 
