@@ -30,7 +30,8 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
     private var recordingID: String?
     private var outputNames: [String: String] = [:]
     private var settingsOpen = false
-    private var settingsLeading = false
+    private var settingsDismissedAt = Date.distantPast
+    private lazy var settingsCard = SettingsCardWindow()
     private var recordingMonitor: Any?
     private var bindings: [DeviceBinding] = []
     private var bindingsReadable = true
@@ -71,11 +72,8 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
         retryShortcuts()
         activityPanel.onClose = { [weak self] in self?.panelDidClose() }
         mainWindow.onHide = { [weak self] in self?.panelDidClose() }
-        activityPanel.handlesCancel = { [weak self] in
-            guard let self, self.settingsOpen else { return false }
-            self.closeSettings()
-            return true
-        }
+        activityPanel.keepsOpen = { [weak self] in self?.settingsCard.isKeyWindow ?? false }
+        settingsCard.onDismiss = { [weak self] in self?.settingsCardDismissed() }
         connectionFeedback.showsConfirmations = showsConfirmations
         outputObservation = AudioOutputs.observeChanges { [weak self] in
             self?.refreshOutputs()
@@ -142,51 +140,42 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
     }
 
     private func toggleSettings() {
+        // The click on ••• that just dismissed the card must not reopen it.
+        if !settingsOpen, Date().timeIntervalSince(settingsDismissedAt) < 0.4 { return }
         stopRecording()
-        if settingsOpen { closeSettings() } else { openSettings() }
-    }
-
-    /// The settings drawer slides out of the panel: on the right of the device list, or on the left
-    /// when the right runs off the screen. In window mode the window widens instead.
-    private func openSettings() {
-        settingsOpen = true
-        if opensInWindow {
-            settingsLeading = false
-            mainWindow.setExtraWidth(SettingsDrawer.width)
+        settingsOpen.toggle()
+        if settingsOpen {
+            let parent = opensInWindow ? mainWindow.nsWindow : activityPanel.window
+            settingsCard.show(makeSettingsCard(), beside: parent)
         } else {
-            settingsLeading = activityPanel.drawerOpensLeading(width: SettingsDrawer.width)
-            activityPanel.drawerLeading = settingsLeading
+            settingsCard.hide()
         }
         refreshPanel()
     }
 
-    private func closeSettings() {
+    /// The card closed itself. A click back in the panel closes only the card;
+    /// a click anywhere else closes the panel too, like a menu.
+    private func settingsCardDismissed() {
+        settingsDismissedAt = Date()
         guard settingsOpen else { return }
-        if opensInWindow {
-            settingsOpen = false
-            refreshPanel()
-            mainWindow.setExtraWidth(0)
-        } else {
-            // The panel's edge slides back over the drawer first, then the drawer is removed.
-            activityPanel.collapseDrawer { [weak self] in
-                guard let self, self.settingsOpen else { return }
-                self.settingsOpen = false
-                self.refreshPanel()
-            }
-        }
+        settingsOpen = false
+        refreshPanel()
+        if !opensInWindow, !activityPanel.window.isKeyWindow { activityPanel.close() }
     }
 
     /// The panel always reopens on the device list, with nothing left recording.
     private func panelDidClose() {
         stopRecording()
+        settingsCard.hide()
         guard settingsOpen else { return }
         settingsOpen = false
-        mainWindow.setExtraWidth(0)
         refreshPanel()
     }
 
-    private func makeSettingsDrawer() -> SettingsDrawer {
-        SettingsDrawer(opensInWindow: opensInWindow, loginStatus: SMAppService.mainApp.status,
+    /// The ••• button's frame on screen, from the panel's fixed layout. In window mode the panel is
+    /// centered in the window, 12 pt below the top of its content.
+    private func makeSettingsCard() -> SettingsCard {
+        SettingsCard(opensInWindow: opensInWindow, loginStatus: SMAppService.mainApp.status,
                      showsConfirmations: showsConfirmations,
                      hasShortcutProblem: problems.values.contains { !$0.isEmpty },
                      togglePresentation: { [weak self] in self?.togglePresentation() },
@@ -205,7 +194,7 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
     private func togglePresentation() {
         if settingsOpen {
             settingsOpen = false
-            mainWindow.setExtraWidth(0)
+            settingsCard.hide()
         }
         defaults.set(!opensInWindow, forKey: windowModeKey)
         configurePresentation()
@@ -376,8 +365,7 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
                                   loadingBluetooth: loadingBluetooth || authorizationManager != nil,
                                   status: message,
                                   opensInWindow: opensInWindow,
-                                  settings: settingsOpen ? makeSettingsDrawer() : nil,
-                                  settingsLeading: settingsLeading,
+                                  showsSettings: settingsOpen,
                                   connect: { [weak self] id in self?.performAction(for: id) },
                                   enableBluetooth: { [weak self] in self?.enableBluetooth() },
                                   startRecording: { [weak self] id in self?.startRecording(id: id) },
@@ -385,6 +373,7 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
                                   remove: { [weak self] id in self?.removeShortcut(id) },
                                   toggleSettings: { [weak self] in self?.toggleSettings() })
         if opensInWindow { mainWindow.update(panel) } else { activityPanel.update(panel) }
+        if settingsOpen { settingsCard.update(makeSettingsCard()) }
     }
 
     @objc private func retryShortcuts() {

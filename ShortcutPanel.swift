@@ -23,9 +23,7 @@ struct ShortcutPanel: View {
     let loadingBluetooth: Bool
     let status: String?
     let opensInWindow: Bool
-    /// The settings drawer when it's open, and whether it sits left of the device list.
-    let settings: SettingsDrawer?
-    let settingsLeading: Bool
+    let showsSettings: Bool
     let connect: (String) -> Void
     let enableBluetooth: () -> Void
     let startRecording: (String) -> Void
@@ -41,8 +39,7 @@ struct ShortcutPanel: View {
         loadingBluetooth: Bool,
         status: String?,
         opensInWindow: Bool,
-        settings: SettingsDrawer?,
-        settingsLeading: Bool,
+        showsSettings: Bool,
         connect: @escaping (String) -> Void,
         enableBluetooth: @escaping () -> Void,
         startRecording: @escaping (String) -> Void,
@@ -57,8 +54,7 @@ struct ShortcutPanel: View {
         self.loadingBluetooth = loadingBluetooth
         self.status = status
         self.opensInWindow = opensInWindow
-        self.settings = settings
-        self.settingsLeading = settingsLeading
+        self.showsSettings = showsSettings
         self.connect = connect
         self.enableBluetooth = enableBluetooth
         self.startRecording = startRecording
@@ -74,7 +70,6 @@ struct ShortcutPanel: View {
 
     static let width: CGFloat = 340
     private var panelWidth: CGFloat { Self.width }
-    private var showsSettings: Bool { settings != nil }
 
     private var accent: Color {
         colorScheme == .dark ? Color(red: 0.71, green: 0.73, blue: 1) : Color(red: 0.23, green: 0.23, blue: 0.64)
@@ -105,36 +100,7 @@ struct ShortcutPanel: View {
     private let panelRadius: CGFloat = 19
     private let contentInset: CGFloat = 16
 
-    /// The device list, with the settings drawer beside it when open. Both share one backdrop,
-    /// split by a hairline, so the drawer reads as part of the panel rather than a second window.
     var body: some View {
-        HStack(alignment: .top, spacing: 0) {
-            if let settings, settingsLeading { settings }
-            mainColumn
-            if let settings, !settingsLeading { settings }
-        }
-        .overlay(alignment: .leading) {
-            if showsSettings {
-                Rectangle()
-                    .fill(lineColor)
-                    .frame(width: 1)
-                    .padding(.vertical, 14)
-                    .offset(x: settingsLeading ? SettingsDrawer.width : panelWidth)
-                    .allowsHitTesting(false)
-            }
-        }
-        .background { if !translucentBacking { panelShape.fill(panelBacking) } }
-        .overlay {
-            if !translucentBacking {
-                panelShape.strokeBorder(panelEdge.opacity(contrast == .increased ? 1 : 0.55), lineWidth: 1)
-                    .allowsHitTesting(false)
-            }
-        }
-        .clipShape(panelShape)
-        .tint(accent)
-    }
-
-    private var mainColumn: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
             deviceList
@@ -151,9 +117,15 @@ struct ShortcutPanel: View {
             }
         }
         .frame(width: panelWidth)
-        .background {
-            GeometryReader { proxy in Color.clear.preference(key: MainColumnHeight.self, value: proxy.size.height) }
+        .background { if !translucentBacking { panelShape.fill(panelBacking) } }
+        .overlay {
+            if !translucentBacking {
+                panelShape.strokeBorder(panelEdge.opacity(contrast == .increased ? 1 : 0.55), lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
         }
+        .clipShape(panelShape)
+        .tint(accent)
     }
 
     private var header: some View {
@@ -433,11 +405,4 @@ private struct PlayingRowGlass: ViewModifier {
             content.background(shape.fill(accent.opacity(0.10)))
         }
     }
-}
-
-/// The device list's height on its own, so the menu bar panel knows what to shrink back to
-/// when the settings drawer closes.
-struct MainColumnHeight: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
 }
