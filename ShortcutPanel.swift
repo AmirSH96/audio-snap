@@ -456,8 +456,13 @@ struct ShortcutPanel: View {
                     ShortcutRecorder(
                         onCapture: { hotkey in
                             editorState.wrappedValue.draft = hotkey.configText
-                            editorState.wrappedValue.error = shortcutConflict(device.id, hotkey)
                             editorState.wrappedValue.isRecording = false
+                            // A recorded shortcut is saved at once; a conflict keeps the editor open with the error.
+                            if let conflict = shortcutConflict(device.id, hotkey) {
+                                editorState.wrappedValue.error = conflict
+                            } else {
+                                commit(device.id)
+                            }
                         },
                         onCancel: stopRecording,
                         onError: { editorState.wrappedValue.error = $0 },

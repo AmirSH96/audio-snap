@@ -46,13 +46,14 @@ private struct RecorderKeyView: NSViewRepresentable {
         view.onCancel = onCancel
         view.onError = onError
         view.register = register
-        if view.window?.firstResponder === view { view.registerCapture() }
+        if view.window != nil { view.registerCapture() }
     }
 }
 
 private final class ShortcutCaptureNSView: NSView {
     private static let supportedModifiers: NSEvent.ModifierFlags = [.control, .option, .shift, .command]
     private let captureID = UUID()
+    private var keyMonitor: Any?
     var onCapture: (AudioHotkey) -> Void = { _ in }
     var onCancel: () -> Void = {}
     var onError: (String) -> Void = { _ in }
@@ -60,54 +61,49 @@ private final class ShortcutCaptureNSView: NSView {
 
     override var acceptsFirstResponder: Bool { true }
 
+    deinit {
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         guard let window else {
             unregisterCapture()
             return
         }
+        // A local monitor sees key presses before the responder chain, so a SwiftUI focus change
+        // made while the editor switches into recording cannot take the keys away from the recorder.
+        if keyMonitor == nil {
+            keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self, self.capture(event) else { return event }
+                return nil
+            }
+        }
+        registerCapture()
         DispatchQueue.main.async { [weak self, weak window] in
             guard let self, let window, self.window === window else { return }
             window.makeFirstResponder(self)
         }
     }
 
-    override func becomeFirstResponder() -> Bool {
-        let becameFirstResponder = super.becomeFirstResponder()
-        if becameFirstResponder { registerCapture() }
-        return becameFirstResponder
-    }
-
-    override func resignFirstResponder() -> Bool {
-        let resigned = super.resignFirstResponder()
-        if resigned { unregisterCapture() }
-        return resigned
-    }
-
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard !event.modifierFlags.intersection(Self.supportedModifiers).isEmpty else { return false }
-        return capture(event)
-    }
-
-    override func keyDown(with event: NSEvent) {
-        if !capture(event) { super.keyDown(with: event) }
-    }
-
     func registerCapture() {
         register(captureID, { [weak self] hotkey in
-            guard let self, let window = self.window, window.isKeyWindow,
-                  window.firstResponder === self else { return false }
+            guard let self, let window = self.window, window.isKeyWindow else { return false }
             self.onCapture(hotkey)
             return true
         })
     }
 
     func unregisterCapture() {
+        if let keyMonitor {
+            NSEvent.removeMonitor(keyMonitor)
+            self.keyMonitor = nil
+        }
         register(captureID, nil)
     }
 
     private func capture(_ event: NSEvent) -> Bool {
-        guard event.type == .keyDown, let window, window.isKeyWindow, window.firstResponder === self else { return false }
+        guard event.type == .keyDown, let window, event.window === window, window.isKeyWindow else { return false }
         let keyCode = UInt32(event.keyCode)
         let flags = event.modifierFlags.intersection(Self.supportedModifiers)
         if flags.isEmpty, keyCode == UInt32(kVK_Escape) {
