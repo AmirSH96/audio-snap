@@ -1,34 +1,202 @@
+<div align="center">
+
+<img src="docs/icon.png" width="128" height="128" alt="Audio Snap icon">
+
 # Audio Snap
 
-Audio Snap is a native macOS app for assigning global keyboard shortcuts to audio devices. It runs locally with Apple frameworks and requires no account, API key, or network service.
+**Global keyboard shortcuts for every audio device on your Mac.**
 
-![Audio Snap showing playback outputs and paired Bluetooth shortcuts](docs/screenshot.png)
+Switch speakers, headphones, and Bluetooth devices with one keystroke, right from the menu bar.
 
-- **Playback Outputs** lists the devices macOS exposes for playback, including built-in speakers, USB, HDMI, connected Bluetooth, and virtual outputs. Use a shortcut or click **Switch Output** to change the default output.
-- **Paired Bluetooth** lists paired Bluetooth audio devices. Pair devices in System Settings, then click **Explore Bluetooth Devices** in Audio Snap. Use **Connect Only** to connect a device while leaving routing decisions to macOS and your call app.
+[![Build](https://img.shields.io/github/actions/workflow/status/AmirSH96/audio-snap/build.yml?branch=main&style=flat-square&label=build&labelColor=1E1B4B)](https://github.com/AmirSH96/audio-snap/actions/workflows/build.yml)
+[![macOS 13+](https://img.shields.io/badge/macOS-13%2B-7C6CF2?style=flat-square&logo=apple&logoColor=white&labelColor=1E1B4B)](#requirements)
+[![Built with SwiftUI](https://img.shields.io/badge/built_with-SwiftUI-7C6CF2?style=flat-square&logo=swift&logoColor=white&labelColor=1E1B4B)](#project-layout)
+[![MIT License](https://img.shields.io/badge/license-MIT-7C6CF2?style=flat-square&labelColor=1E1B4B)](LICENSE)
 
-Click **Record Shortcut** on a device row, press a key with Control, Option, Shift, or Command, and click **Save**. You can combine modifiers and use punctuation or navigation keys. If macOS rejects a combination, Audio Snap keeps your saved shortcut. Fresh installs start with no shortcuts. Existing Bluetooth shortcuts carry over to **Connect Only**.
+[Features](#features) · [Install](#install) · [Usage](#usage) · [How it works](#how-it-works) · [Privacy](#privacy) · [Troubleshooting](#troubleshooting)
 
-Open Audio Snap from the headphones icon in the menu bar, or choose **Show in Window** from its menu. Shortcuts stay active while the app is running.
+<br>
 
-## Build from source
+<img src="docs/screenshot.png" width="444" alt="The Audio Snap panel listing a USB speaker under Playback Outputs and Bluetooth headphones under Paired Bluetooth, each with a recorded shortcut">
 
-Install Xcode 26 or later, complete its first-launch setup, and run the build command.
+</div>
+
+<br>
+
+## Features
+
+<table>
+<tr>
+<td width="33%" valign="top">
+
+### 🔊 Switch outputs
+
+Jump between built-in speakers, USB, HDMI, Bluetooth, and virtual outputs. One shortcut makes a device the Mac's default playback output.
+
+</td>
+<td width="33%" valign="top">
+
+### 🎧 Connect Bluetooth
+
+Connect paired earbuds, a headset, or a speaker without opening System Settings. Routing stays with macOS and your call app.
+
+</td>
+<td width="33%" valign="top">
+
+### ⌨️ Record any shortcut
+
+Press the combination you want and it saves on the spot. Modifiers, punctuation, arrows, and keypad keys all work.
+
+</td>
+</tr>
+<tr>
+<td valign="top">
+
+### 🪶 Stays out of the way
+
+Lives in the menu bar, or in a regular window if you prefer. Turn on Open at Login and forget about it.
+
+</td>
+<td valign="top">
+
+### 🔒 Local by design
+
+No account, no network, no analytics. Device names and shortcuts stay in local preferences.
+
+</td>
+<td valign="top">
+
+### ✅ No special permissions
+
+Shortcuts use the system hotkey API, so there is no Accessibility or Input Monitoring prompt. Bluetooth access is requested only when you use it.
+
+</td>
+</tr>
+</table>
+
+## Install
+
+Audio Snap is distributed as source. Building it takes about a minute.
+
+### Requirements
+
+- macOS 13 Ventura or later, on Apple silicon or Intel
+- Xcode 26 or later, with its first-launch setup complete
+
+### Build
 
 ```sh
+git clone https://github.com/AmirSH96/audio-snap.git
+cd audio-snap
 bash build.sh
 ```
 
-Open `build/Audio Snap.app`. The script builds for your Mac’s architecture and ad hoc signs the app locally. The deployment target is macOS 13. This release distributes source code.
+The app is written to `build/Audio Snap.app` and ad hoc signed for your Mac. Move it to Applications and open it:
 
-## Permissions and privacy
+```sh
+mv "build/Audio Snap.app" /Applications/
+open "/Applications/Audio Snap.app"
+```
 
-Audio Snap asks macOS for Bluetooth access when you first use the Bluetooth feature. The app registers its assigned shortcuts with macOS and reads keystrokes only in the focused shortcut recorder. Device identifiers and shortcut assignments stay in local preferences.
+> [!TIP]
+> If the build stops at the icon step with *A required plugin failed to load*, Xcode's first-launch setup is unfinished. Run `xcodebuild -runFirstLaunch` once, then build again.
 
-Audio Snap changes the default playback output only when you request it. macOS and your call app manage microphone selection. Connecting a Bluetooth device can trigger macOS’s own routing behavior. [Apple Core Audio documentation](https://developer.apple.com/documentation/coreaudio/core-audio-functions)
+## Usage
 
-## Tests
+Click the **headphones icon** in the menu bar to open the panel.
 
-Run `bash Tests/run.sh` for tests that use synthetic devices. Test real Bluetooth connections and call microphone behavior on a Mac with the intended devices.
+1. Find the device under **Playback Outputs** or **Paired Bluetooth**. For Bluetooth, pair the device in System Settings first, then click **Explore Bluetooth Devices**.
+2. Click **Record Shortcut** on its row.
+3. Press a key together with <kbd>⌃</kbd>, <kbd>⌥</kbd>, <kbd>⇧</kbd>, or <kbd>⌘</kbd>, for example <kbd>⌥</kbd> <kbd>⇧</kbd> <kbd>1</kbd>.
 
-[MIT license](LICENSE) · [Private vulnerability reporting](SECURITY.md)
+The shortcut saves the moment you press it and works from any app while Audio Snap is running. Press <kbd>Esc</kbd> to cancel, or choose **Type Instead** to enter it as text, such as `Option+Shift+1`. If the combination is already taken, Audio Snap tells you and keeps your previous shortcut.
+
+Each device row offers one action, which its shortcut also runs:
+
+| Action | What it does | Good for |
+| :-- | :-- | :-- |
+| **Switch Output** | Makes the device the Mac's default playback output | Sending all sound to speakers, a display, or headphones |
+| **Connect Only** | Opens the Bluetooth connection and changes nothing else | Bringing in earbuds or a headset and letting macOS route audio |
+
+A small on-screen badge confirms each action: connected, switched, already active, or unavailable. The **•••** menu holds **Show in Window**, **Open at Login**, **Retry Shortcuts**, and **Quit**.
+
+## How it works
+
+```mermaid
+flowchart LR
+    K["⌨️ Your shortcut"] --> A["Audio Snap"]
+    A -- "Switch Output" --> C["Core Audio<br/>default output"]
+    A -- "Connect Only" --> B["IOBluetooth<br/>connection"]
+    C --> S["Apps that follow<br/>the system output"]
+    B --> R["macOS chooses<br/>the route"]
+```
+
+Audio Snap is a small native app built only on Apple frameworks.
+
+| Piece | Apple API |
+| :-- | :-- |
+| Global shortcuts | Carbon `RegisterEventHotKey` |
+| Output list and switching | Core Audio `kAudioHardwarePropertyDefaultOutputDevice` |
+| Bluetooth connections | IOBluetooth `openConnection()` |
+| Open at Login | ServiceManagement `SMAppService` |
+
+It writes exactly one system setting, the default playback output, and only when you press a **Switch Output** shortcut or button. It never changes the microphone, the alert sound device, or any app's own audio settings.
+
+## Privacy
+
+Audio Snap makes no network requests. It reads keystrokes only inside its own shortcut recorder, and registers just the shortcuts you assign. Device identifiers and shortcut assignments are stored in the app's local preferences and never leave your Mac.
+
+## Troubleshooting
+
+<details>
+<summary><b>FaceTime or another call app keeps using the Mac's speakers</b></summary>
+<br>
+
+Call apps can keep their own audio choice, separate from System Settings. In FaceTime, open the **Video** menu in the menu bar and set Output to **Use System Setting**, or pick your headphones there. See Apple's guide to [choosing audio devices for FaceTime](https://support.apple.com/guide/facetime/fctm26739220/mac). Zoom, Teams, and similar apps have the same kind of setting in their audio preferences.
+
+</details>
+
+<details>
+<summary><b>A shortcut doesn't work</b></summary>
+<br>
+
+Another app may already own that combination. Record a different one, or choose **Retry Shortcuts** from the **•••** menu after closing the other app.
+
+</details>
+
+<details>
+<summary><b>Bluetooth devices don't appear</b></summary>
+<br>
+
+Allow Bluetooth for Audio Snap in **System Settings › Privacy & Security › Bluetooth**, then click **Refresh Bluetooth Devices**. Only devices already paired with your Mac are listed.
+
+</details>
+
+## Development
+
+```sh
+bash Tests/run.sh
+```
+
+The tests use synthetic devices. Real Bluetooth connections and call behavior need a Mac with the actual hardware. GitHub Actions builds and tests every push on Apple silicon and Intel runners.
+
+### Project layout
+
+| File | Role |
+| :-- | :-- |
+| `App.swift` | App lifecycle, menu bar item, shortcut bindings, and actions |
+| `AudioOutputs.swift` | Playback device list and default output switching |
+| `Bluetooth.swift` | Paired Bluetooth devices and connections |
+| `Hotkeys.swift` | Shortcut parsing and global hotkey registration |
+| `DeviceBindings.swift` | Saved shortcut assignments |
+| `ShortcutPanel.swift` | The main panel interface |
+| `ShortcutRecorder.swift` | Shortcut capture |
+| `ActivityPanel.swift` | The menu bar panel window |
+| `MainWindow.swift` | Window mode |
+| `ConnectionFeedback.swift` | On-screen confirmation badge |
+
+<br>
+
+<div align="center">
+<sub>Released under the <a href="LICENSE">MIT License</a> · <a href="SECURITY.md">Report a vulnerability</a></sub>
+</div>
