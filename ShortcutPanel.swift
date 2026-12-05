@@ -1,5 +1,4 @@
 import SwiftUI
-import ServiceManagement
 
 struct ShortcutPanelDevice: Identifiable {
     let id: String
@@ -23,21 +22,14 @@ struct ShortcutPanel: View {
     let bluetoothAccessDenied: Bool
     let loadingBluetooth: Bool
     let status: String?
-    let loginStatus: SMAppService.Status
     let opensInWindow: Bool
-    let showsConfirmations: Bool
     let showsSettings: Bool
     let connect: (String) -> Void
     let enableBluetooth: () -> Void
     let startRecording: (String) -> Void
     let cancelRecording: () -> Void
     let remove: (String) -> Void
-    let retry: () -> Void
-    let toggleLogin: () -> Void
-    let togglePresentation: () -> Void
-    let toggleConfirmations: () -> Void
     let toggleSettings: () -> Void
-    let quit: () -> Void
 
     init(
         devices: [ShortcutPanelDevice],
@@ -46,21 +38,14 @@ struct ShortcutPanel: View {
         bluetoothAccessDenied: Bool,
         loadingBluetooth: Bool,
         status: String?,
-        loginStatus: SMAppService.Status,
         opensInWindow: Bool,
-        showsConfirmations: Bool,
         showsSettings: Bool,
         connect: @escaping (String) -> Void,
         enableBluetooth: @escaping () -> Void,
         startRecording: @escaping (String) -> Void,
         cancelRecording: @escaping () -> Void,
         remove: @escaping (String) -> Void,
-        retry: @escaping () -> Void,
-        toggleLogin: @escaping () -> Void,
-        togglePresentation: @escaping () -> Void,
-        toggleConfirmations: @escaping () -> Void,
-        toggleSettings: @escaping () -> Void,
-        quit: @escaping () -> Void
+        toggleSettings: @escaping () -> Void
     ) {
         self.devices = devices
         self.loadingDevices = loadingDevices
@@ -68,27 +53,19 @@ struct ShortcutPanel: View {
         self.bluetoothAccessDenied = bluetoothAccessDenied
         self.loadingBluetooth = loadingBluetooth
         self.status = status
-        self.loginStatus = loginStatus
         self.opensInWindow = opensInWindow
-        self.showsConfirmations = showsConfirmations
         self.showsSettings = showsSettings
         self.connect = connect
         self.enableBluetooth = enableBluetooth
         self.startRecording = startRecording
         self.cancelRecording = cancelRecording
         self.remove = remove
-        self.retry = retry
-        self.toggleLogin = toggleLogin
-        self.togglePresentation = togglePresentation
-        self.toggleConfirmations = toggleConfirmations
         self.toggleSettings = toggleSettings
-        self.quit = quit
     }
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var hoveredID: String? = nil
 
     private let panelWidth: CGFloat = 340
@@ -139,24 +116,6 @@ struct ShortcutPanel: View {
             }
         }
         .frame(width: panelWidth)
-        // While the settings card is open the panel grows just enough to hold it.
-        .frame(minHeight: showsSettings ? headerHeight + 6 + settingsCardHeight + inset : nil, alignment: .top)
-        .overlay(alignment: .topTrailing) {
-            if showsSettings {
-                ZStack(alignment: .topTrailing) {
-                    // A click anywhere outside the card closes it.
-                    Color.black.opacity(colorScheme == .dark ? 0.12 : 0.04)
-                        .contentShape(Rectangle())
-                        .onTapGesture(perform: toggleSettings)
-                        .accessibilityHidden(true)
-                    settingsCard
-                        .padding(.top, headerHeight + 6)
-                        .padding(.trailing, inset)
-                        .transition(.scale(scale: 0.94, anchor: .topTrailing).combined(with: .opacity))
-                }
-            }
-        }
-        .animation(reduceMotion ? nil : .snappy(duration: 0.2), value: showsSettings)
         .background { if !translucentBacking { panelShape.fill(panelBacking) } }
         .overlay {
             if !translucentBacking {
@@ -196,87 +155,6 @@ struct ShortcutPanel: View {
         .buttonStyle(.plain)
         .accessibilityLabel(label)
         .help(label)
-    }
-
-    // MARK: Settings card, opened from the ••• button like a menu.
-
-    private let headerHeight: CGFloat = 36
-    private let cardRowHeight: CGFloat = 28
-    private let cardPadding: CGFloat = 6
-    private let cardRadius: CGFloat = 14
-
-    private var hasShortcutProblem: Bool { devices.contains { $0.warning != nil } }
-
-    /// Fixed-height rows make the card's height known, so the panel can make room for it.
-    private var settingsCardHeight: CGFloat {
-        let rows = 4 + (hasShortcutProblem ? 1 : 0)
-        return cardPadding * 2 + CGFloat(rows) * cardRowHeight + 9
-    }
-
-    private var settingsCard: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            cardRow("window", symbol: "macwindow", title: "Show as Window", isOn: opensInWindow, action: togglePresentation)
-            if loginStatus == .requiresApproval {
-                cardRow("login", symbol: "power", title: "Approve Open at Login…", action: toggleLogin)
-            } else {
-                cardRow("login", symbol: "power", title: "Open at Login", isOn: loginStatus == .enabled, action: toggleLogin)
-            }
-            cardRow("confirmations", symbol: "checkmark.bubble", title: "Show Confirmations",
-                    isOn: showsConfirmations, action: toggleConfirmations)
-            if hasShortcutProblem {
-                cardRow("retry", symbol: "arrow.clockwise", title: "Retry Shortcuts", action: retry)
-            }
-            Divider()
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-            cardRow("quit", symbol: "xmark", title: "Quit Audio Snap", destructive: true, action: quit)
-        }
-        .padding(cardPadding)
-        .frame(width: 244)
-        .modifier(GlassBackground(shape: RoundedRectangle(cornerRadius: cardRadius, style: .continuous),
-                                  fallbackFill: panelBacking, fallbackStroke: lineColor))
-        .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
-    }
-
-    /// A 28 pt menu-style row. A switch when `isOn` is given; otherwise the row is the action.
-    /// Only the label area takes row clicks, so a click on the switch is never handled twice.
-    private func cardRow(_ id: String, symbol: String, title: String, isOn: Bool? = nil, destructive: Bool = false,
-                         action: @escaping () -> Void) -> some View {
-        let rowID = "card." + id
-        let hovered = hoveredID == rowID
-        return HStack(spacing: 8) {
-            HStack(spacing: 8) {
-                Image(systemName: symbol)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(destructive ? Color.red : Color.secondary)
-                    .frame(width: 16)
-                    .accessibilityHidden(true)
-                Text(title)
-                    .font(.system(size: 13))
-                    .foregroundStyle(destructive ? Color.red : Color.primary)
-                    .lineLimit(1)
-                Spacer(minLength: 8)
-            }
-            .contentShape(Rectangle())
-            .onTapGesture(perform: action)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isButton)
-            .accessibilityValue(isOn.map { $0 ? "On" : "Off" } ?? "")
-            .accessibilityAction(.default, action)
-            if let isOn {
-                Toggle(title, isOn: Binding(get: { isOn }, set: { _ in action() }))
-                    .toggleStyle(.switch)
-                    .controlSize(.mini)
-                    .labelsHidden()
-            }
-        }
-        .padding(.horizontal, 8)
-        .frame(height: cardRowHeight)
-        .background(RoundedRectangle(cornerRadius: cardRadius - cardPadding, style: .continuous)
-            .fill(hovered ? Color.primary.opacity(0.08) : .clear))
-        .onHover { inside in
-            if inside { hoveredID = rowID } else if hoveredID == rowID { hoveredID = nil }
-        }
     }
 
     private var deviceList: some View {

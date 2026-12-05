@@ -31,6 +31,7 @@ xcrun --sdk macosx swiftc -O -swift-version 5 \
     "$source_dir/DeviceBindings.swift" \
     "$source_dir/Hotkeys.swift" \
     "$source_dir/MainWindow.swift" \
+    "$source_dir/SettingsCard.swift" \
     "$source_dir/ShortcutPanel.swift" \
     -o "$app/Contents/MacOS/AudioSnap"
 cp "$source_dir/Info.plist" "$app/Contents/Info.plist"

@@ -4,6 +4,7 @@ import SwiftUI
 final class MainWindowPresenter: NSObject, NSWindowDelegate {
     private let window: NSWindow
     var onHide: (() -> Void)?
+    var nsWindow: NSWindow { window }
     private var hostingView: NSHostingView<ShortcutWindowContent>?
 
     override init() {

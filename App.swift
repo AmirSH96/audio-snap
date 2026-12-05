@@ -30,6 +30,8 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
     private var recordingID: String?
     private var outputNames: [String: String] = [:]
     private var settingsOpen = false
+    private var settingsDismissedAt = Date.distantPast
+    private lazy var settingsCard = SettingsCardWindow()
     private var recordingMonitor: Any?
     private var bindings: [DeviceBinding] = []
     private var bindingsReadable = true
@@ -70,6 +72,8 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
         retryShortcuts()
         activityPanel.onClose = { [weak self] in self?.panelDidClose() }
         mainWindow.onHide = { [weak self] in self?.panelDidClose() }
+        activityPanel.keepsOpen = { [weak self] in self?.settingsCard.isKeyWindow ?? false }
+        settingsCard.onDismiss = { [weak self] in self?.settingsCardDismissed() }
         connectionFeedback.showsConfirmations = showsConfirmations
         outputObservation = AudioOutputs.observeChanges { [weak self] in
             self?.refreshOutputs()
@@ -136,17 +140,46 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
     }
 
     private func toggleSettings() {
+        // The click on ••• that just dismissed the card must not reopen it.
+        if !settingsOpen, Date().timeIntervalSince(settingsDismissedAt) < 0.4 { return }
         stopRecording()
         settingsOpen.toggle()
+        if settingsOpen {
+            settingsCard.show(makeSettingsCard(), beside: opensInWindow ? mainWindow.nsWindow : activityPanel.window)
+        } else {
+            settingsCard.hide()
+        }
         refreshPanel()
+    }
+
+    /// The card closed itself. A click back in the panel closes only the card;
+    /// a click anywhere else closes the panel too, like a menu.
+    private func settingsCardDismissed() {
+        settingsDismissedAt = Date()
+        guard settingsOpen else { return }
+        settingsOpen = false
+        refreshPanel()
+        if !opensInWindow, !activityPanel.window.isKeyWindow { activityPanel.close() }
     }
 
     /// The panel always reopens on the device list, with nothing left recording.
     private func panelDidClose() {
         stopRecording()
+        settingsCard.hide()
         guard settingsOpen else { return }
         settingsOpen = false
         refreshPanel()
+    }
+
+    private func makeSettingsCard() -> SettingsCard {
+        SettingsCard(opensInWindow: opensInWindow, loginStatus: SMAppService.mainApp.status,
+                     showsConfirmations: showsConfirmations,
+                     hasShortcutProblem: problems.values.contains { !$0.isEmpty },
+                     togglePresentation: { [weak self] in self?.togglePresentation() },
+                     toggleLogin: { [weak self] in self?.toggleLogin() },
+                     toggleConfirmations: { [weak self] in self?.toggleConfirmations() },
+                     retry: { [weak self] in self?.retryShortcuts() },
+                     quit: { NSApp.terminate(nil) })
     }
 
     private func toggleConfirmations() {
@@ -156,6 +189,10 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
     }
 
     private func togglePresentation() {
+        if settingsOpen {
+            settingsOpen = false
+            settingsCard.hide()
+        }
         defaults.set(!opensInWindow, forKey: windowModeKey)
         configurePresentation()
         showCurrentPresentation()
@@ -323,22 +360,17 @@ final class AudioShortcutsApp: NSObject, NSApplicationDelegate, CBCentralManager
         let panel = ShortcutPanel(devices: devices, loadingDevices: loadingOutputs,
                                   bluetoothEnabled: bluetoothEnabled, bluetoothAccessDenied: bluetoothEnabled && bluetoothAccessDenied,
                                   loadingBluetooth: loadingBluetooth || authorizationManager != nil,
-                                  status: message, loginStatus: SMAppService.mainApp.status,
+                                  status: message,
                                   opensInWindow: opensInWindow,
-                                  showsConfirmations: showsConfirmations,
                                   showsSettings: settingsOpen,
                                   connect: { [weak self] id in self?.performAction(for: id) },
                                   enableBluetooth: { [weak self] in self?.enableBluetooth() },
                                   startRecording: { [weak self] id in self?.startRecording(id: id) },
                                   cancelRecording: { [weak self] in self?.stopRecording() },
                                   remove: { [weak self] id in self?.removeShortcut(id) },
-                                  retry: { [weak self] in self?.retryShortcuts() },
-                                  toggleLogin: { [weak self] in self?.toggleLogin() },
-                                  togglePresentation: { [weak self] in self?.togglePresentation() },
-                                  toggleConfirmations: { [weak self] in self?.toggleConfirmations() },
-                                  toggleSettings: { [weak self] in self?.toggleSettings() },
-                                  quit: { NSApp.terminate(nil) })
+                                  toggleSettings: { [weak self] in self?.toggleSettings() })
         if opensInWindow { mainWindow.update(panel) } else { activityPanel.update(panel) }
+        if settingsOpen { settingsCard.update(makeSettingsCard()) }
     }
 
     @objc private func retryShortcuts() {

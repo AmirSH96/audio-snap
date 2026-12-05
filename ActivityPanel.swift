@@ -4,6 +4,9 @@ import SwiftUI
 final class ActivityPanel {
     private(set) var isShown = false
     var onClose: (() -> Void)?
+    /// Asked before the panel closes on losing focus; true keeps it open while the settings card has focus.
+    var keepsOpen: (() -> Bool)?
+    var window: NSWindow { panel }
     private let panel = ActivityWindow(
         contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: true
     )
@@ -26,7 +29,10 @@ final class ActivityPanel {
         panel.ignoresMouseEvents = true
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.onCancel = { [weak self] in self?.close() }
-        panel.onResignKey = { [weak self] in self?.close() }
+        panel.onResignKey = { [weak self] in
+            guard let self, !(self.keepsOpen?() ?? false) else { return }
+            self.close()
+        }
     }
 
     func update(_ content: ShortcutPanel) {
